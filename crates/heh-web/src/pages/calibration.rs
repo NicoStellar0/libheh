@@ -152,9 +152,7 @@ pub fn Calibration() -> impl IntoView {
             _ => String::new(),
         }
     });
-    let faults = move || {
-        visible(app).into_iter().filter_map(|k| fault_of(k).map(|f| (k, f))).collect::<Vec<_>>()
-    };
+    let faults = move || visible(app).into_iter().filter_map(|k| fault_of(k).map(|f| (k, f))).collect::<Vec<_>>();
     let summary = move || {
         let keys = visible(app);
         let (mut spans, mut noise) = (Vec::new(), Vec::new());
@@ -162,7 +160,8 @@ pub fn Calibration() -> impl IntoView {
             for c in keys.iter().filter_map(|k| c.get(*k as usize)) {
                 spans.push(c.span());
                 noise.push(app.curves.with(|v| {
-                    v.get(c.curve as usize).map_or(u16::MAX, |v| resolution_um(v, c.span(), c.noise_x10, v.travel_um / 3))
+                    v.get(c.curve as usize)
+                        .map_or(u16::MAX, |v| resolution_um(v, c.span(), c.noise_x10, v.travel_um / 3))
                 }));
             }
         });
@@ -302,7 +301,9 @@ fn SwitchPicker() -> impl IntoView {
     let matches = move || {
         let wanted = search.get().to_lowercase();
         let mut found = list.get_value();
-        found.retain(|s| wanted.split_whitespace().all(|w| format!("{} {}", s.maker, s.name).to_lowercase().contains(w)));
+        found.retain(|s| {
+            wanted.split_whitespace().all(|w| format!("{} {}", s.maker, s.name).to_lowercase().contains(w))
+        });
         found
     };
     let choose = move |s: &Switch| {

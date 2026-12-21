@@ -122,8 +122,7 @@ pub fn Keyboard(
             .take(n)
             .enumerate()
             .map(|(i, (x, y))| {
-                let style =
-                    format!("left:{}%;top:{}%", *x as f32 / w as f32 * 100.0, *y as f32 / h as f32 * 100.0);
+                let style = format!("left:{}%;top:{}%", *x as f32 / w as f32 * 100.0, *y as f32 / h as f32 * 100.0);
                 view! { <i id=format!("glow-{i}") style=style></i> }
             })
             .collect_view()
@@ -186,7 +185,16 @@ impl Painter {
             }
             let full = |k: usize| travel.get(k).copied().unwrap_or(4000);
             let colours = self.zones[zone as usize].render(
-                dt, zone, &light, &code, board, &layout, &analog, &full, &self.presses, u32::MAX,
+                dt,
+                zone,
+                &light,
+                &code,
+                board,
+                &layout,
+                &analog,
+                &full,
+                &self.presses,
+                u32::MAX,
             );
             match (zone, &game) {
                 (Zone::PerKey, game) => {

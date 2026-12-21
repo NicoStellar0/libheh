@@ -205,7 +205,8 @@ impl Mines {
             return;
         }
         if !self.mines.contains(&true) {
-            let mut free: Vec<usize> = (0..self.mines.len()).filter(|j| *j != i && !self.grid.around(i).any(|n| n == *j)).collect();
+            let mut free: Vec<usize> =
+                (0..self.mines.len()).filter(|j| *j != i && !self.grid.around(i).any(|n| n == *j)).collect();
             for _ in 0..MINES {
                 let at = ((random() * free.len() as f64) as usize).min(free.len() - 1);
                 self.mines[free.swap_remove(at)] = true;
@@ -235,7 +236,13 @@ impl Mines {
         for (i, cell) in self.grid.cells.iter().enumerate() {
             let Some(f) = cell.and_then(|c| frame.get_mut(c.led as usize)) else { continue };
             *f = if self.end.is_some() && self.mines[i] {
-                if self.end == Some(End::Won) { [0, 200, 60] } else if blink { [255, 0, 0] } else { [90, 0, 0] }
+                if self.end == Some(End::Won) {
+                    [0, 200, 60]
+                } else if blink {
+                    [255, 0, 0]
+                } else {
+                    [90, 0, 0]
+                }
             } else if self.flag[i] {
                 [255, 60, 0]
             } else if self.open[i] {
@@ -325,7 +332,9 @@ pub fn Games() -> impl IntoView {
                         (Some(End::Lost), _) => "Game over. Press Enter to try again.".to_string(),
                         (Some(End::Won), _) => "You won. Press Enter for another round.".to_string(),
                         (None, Game::Snake(s)) => format!("Length {}", s.body.len()),
-                        (None, Game::Mines(m)) => format!("{} mines, {} flags", MINES, m.flag.iter().filter(|f| **f).count()),
+                        (None, Game::Mines(m)) => {
+                            format!("{} mines, {} flags", MINES, m.flag.iter().filter(|f| **f).count())
+                        }
                     },
                     None => String::new(),
                 });
@@ -379,7 +388,11 @@ pub fn Games() -> impl IntoView {
                 let key = app.profile.with_untracked(|p| p.keymap.first()?.iter().position(|c| *c == usage as u16));
                 let Some(i) = key.and_then(|k| m.index(k as u8)) else { return };
                 e.prevent_default();
-                if e.shift_key() { m.mark(i) } else { m.reveal(i, &mut js_sys::Math::random) }
+                if e.shift_key() {
+                    m.mark(i)
+                } else {
+                    m.reveal(i, &mut js_sys::Math::random)
+                }
             }
             _ => {}
         });
@@ -390,7 +403,11 @@ pub fn Games() -> impl IntoView {
         if let Some(b) = e.current_target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) {
             let _ = b.blur();
         }
-        if running.get_untracked() { running.set(false) } else { start() }
+        if running.get_untracked() {
+            running.set(false)
+        } else {
+            start()
+        }
     };
     view! {
         <div class="tools">
@@ -431,7 +448,6 @@ pub fn Games() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use heh_protocol::KeyShape;
 
     fn board() -> Board {
         Board { shapes: heh_sim::heh87::shapes(), ..Default::default() }
@@ -446,7 +462,7 @@ mod tests {
         let g = Grid::whole(&board(), &layout);
         assert_eq!((g.rows(), g.cols), (6, 19));
         let b = board();
-        for s in b.visible(&layout) as Box<dyn Iterator<Item = &KeyShape>> {
+        for s in b.visible(&layout) {
             assert!(g.cells.iter().flatten().any(|c| c.key == s.key), "{s:?} cannot be reached");
         }
     }

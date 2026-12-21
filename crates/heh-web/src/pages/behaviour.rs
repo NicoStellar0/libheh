@@ -10,7 +10,11 @@ use heh_protocol::*;
 use leptos::prelude::*;
 
 const SOCD: [(SocdMode, &str, &str); 6] = [
-    (SocdMode::LastInput, "Last press wins", "Known as Snap Tap. The older key resumes when the newer one is released."),
+    (
+        SocdMode::LastInput,
+        "Last press wins",
+        "Known as Snap Tap. The older key resumes when the newer one is released.",
+    ),
     (SocdMode::Deeper, "Deeper press wins", "Known as Rappy Snappy. Compares how far both keys are down."),
     (SocdMode::Neutral, "Neither", "Both cancel out while held together."),
     (SocdMode::FirstInput, "First press wins", "The second key is ignored until the first is released."),
@@ -24,7 +28,11 @@ const ACTIONS: [&str; 4] = ["Nothing", "Tap", "Hold from here", "Let go here"];
 fn legend(app: App, key: u8) -> String {
     let code = app.profile.with(|p| p.keymap.first().and_then(|l| l.get(key as usize)).copied()).unwrap_or(0);
     let name = keys::name(code);
-    if name.is_empty() { format!("Key {}", key + 1) } else { name }
+    if name.is_empty() {
+        format!("Key {}", key + 1)
+    } else {
+        name
+    }
 }
 
 fn describe(app: App, a: &AdvancedKey) -> (String, &'static str) {
@@ -195,8 +203,12 @@ pub fn Behaviour() -> impl IntoView {
 type Open = RwSignal<Option<u8>>;
 
 /// Read and write the open entry. The write goes to the screen only until `commit`.
-fn access(app: App, open: Open) -> (impl Fn() -> AdvancedKey + Copy + Send + Sync, impl Fn(AdvancedKind) + Copy + Send + Sync, Callback<()>) {
-    let get = move || app.profile.with(|p| open.get().and_then(|s| p.advanced.get(s as usize).copied()).unwrap_or_default());
+fn access(
+    app: App,
+    open: Open,
+) -> (impl Fn() -> AdvancedKey + Copy + Send + Sync, impl Fn(AdvancedKind) + Copy + Send + Sync, Callback<()>) {
+    let get =
+        move || app.profile.with(|p| open.get().and_then(|s| p.advanced.get(s as usize).copied()).unwrap_or_default());
     let put = move |kind: AdvancedKind| {
         if let Some(s) = open.get_untracked() {
             app.profile.update(|p| p.advanced[s as usize].kind = kind);

@@ -139,3 +139,15 @@ fn hostile_reports_never_panic() {
     }
     assert_eq!(handle(&mut b, &[1; 64]).packet.status(), Ok(Status::BadCrc));
 }
+
+#[test]
+fn positions_outside_the_layout_never_type() {
+    let mut b = VirtualBoard::new();
+    let shapes = heh_sim::heh87::shapes();
+    let hidden = shapes.iter().find(|s| !shapes.iter().any(|o| o.key == s.key && o.visible(&b.layout()))).unwrap().key;
+    b.press(hidden, 1.0);
+    b.press(16, 1.0);
+    b.tick(200);
+    assert!(b.analog(16).unwrap().pressed);
+    assert!(!b.analog(hidden).unwrap().pressed);
+}

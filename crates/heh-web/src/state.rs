@@ -225,15 +225,18 @@ impl App {
         self.fx_preview.set(None);
         self.selection.set(Vec::new());
         self.layer.set(0);
-        match self.load(&client).await {
-            Ok(()) if self.generation.get_value() == generation => {
+        let loaded = self.load(&client).await;
+        if self.generation.get_value() != generation {
+            return; // Another connection has been started meanwhile.
+        }
+        match loaded {
+            Ok(()) => {
                 self.client.set_value(Some(client.clone()));
                 self.sim.set_value(sim);
                 self.link.set(state);
                 self.page.set(page);
                 self.poll(client, generation);
             }
-            Ok(()) => {}
             Err(e) => {
                 self.fail(e.to_string());
                 self.disconnect();

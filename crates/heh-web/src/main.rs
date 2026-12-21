@@ -17,9 +17,10 @@ fn main() {
 
 /// Whether the event belongs to a form control that needs its keys itself.
 pub fn is_field(target: Option<web_sys::EventTarget>) -> bool {
-    target
-        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        .is_some_and(|e| matches!(e.tag_name().as_str(), "TEXTAREA" | "SELECT") || e.matches("input:not([type=range]):not([type=checkbox])").unwrap_or(false))
+    target.and_then(|t| t.dyn_into::<web_sys::Element>().ok()).is_some_and(|e| {
+        matches!(e.tag_name().as_str(), "TEXTAREA" | "SELECT")
+            || e.matches("input:not([type=range]):not([type=checkbox])").unwrap_or(false)
+    })
 }
 
 /// The visitor's own keyboard plays the simulated one.
@@ -160,7 +161,12 @@ fn Shell() -> impl IntoView {
 #[component]
 fn DemoLeds() -> impl IntoView {
     let app = state::use_app();
-    let options = [("Per-key and underglow", (true, true)), ("Per-key", (true, false)), ("Underglow", (false, true)), ("None", (false, false))];
+    let options = [
+        ("Per-key and underglow", (true, true)),
+        ("Per-key", (true, false)),
+        ("Underglow", (false, true)),
+        ("None", (false, false)),
+    ];
     view! {
         <label class="bar-group">
             <span class="demo">"Demo board with LEDs:"</span>

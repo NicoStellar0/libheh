@@ -1,0 +1,317 @@
+// Drives the built site in Chromium: the demo, and a USB keyboard played by the
+// simulator behind a fake navigator.hid that loses and damages packets.
+//
+//   cargo build -p heh-sim --example pipe
+//   (cd crates/heh-web && trunk build)
+//   node e2e/check.js [dist folder] [folder for screenshots]
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const assert = require('assert');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..');
+const dist = path.resolve(process.argv[2] || path.join(root, 'crates/heh-web/dist'));
+const shots = process.argv[3] && path.resolve(process.argv[3]);
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+
+const server = http.createServer((req, res) => {
+  const file = path.join(dist, new URL(req.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
+  if (!file.startsWith(dist) || !fs.existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': types[path.extname(file)] || 'text/plain' });
+  fs.createReadStream(file).pipe(res);
+});
+
+const nav = (p, name) => p.click(`nav >> text="${name}"`);
+const pages = (p) => p.locator('nav button').allTextContents();
+const saveShown = (p) => p.locator('text="Save to keyboard"').isVisible();
+const led = (p, id) => p.$eval(id, (e) => e.style.getPropertyValue('--led'));
+const shot = async (p, name) => { if (shots) await p.screenshot({ path: `${shots}/${name}.png`, fullPage: true }); };
+const setNumber = async (p, label, value) => {
+  const field = p.locator('label.range', { hasText: label }).locator('input[type=text]');
+  await field.fill(value);
+  await field.press('Enter');
+  await field.blur();
+};
+
+const tests = {
+  async 'every page fits the window, light and dark, wide and narrow'(open) {
+    for (const [colorScheme, width] of [['light', 1440], ['dark', 390]]) {
+      const p = await open({ colorScheme, viewport: { width, height: 900 } });
+      await p.waitForSelector('.key');
+      const fits = async (name) => {
+        const over = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        assert(over <= 0, `${name} is ${over} px too wide at ${width}`);
+        await shot(p, `${name.toLowerCase().replace(' ', '-')}-${colorScheme}`);
+      };
+      await fits('Landing');
+      await p.click('text="Open the demo"');
+      await p.waitForSelector('nav');
+      for (const name of await pages(p)) {
+        await nav(p, name);
+        if (name === 'Keys') await p.click('#key-16');
+        if (name === 'Actuation') await p.click('text="W A S D"');
+        if (name === 'Key behaviour') await p.click('text=Add opposing');
+        await p.waitForTimeout(150);
+        await fits(name);
+      }
+    }
+  },
+
+  async 'keys are remapped, saved and discarded'(open) {
+    const p = await open({}, '#demo');
+    await p.click('#key-16');
+    await p.click('.codes >> text="F5"');
+    await p.waitForSelector('#key-16 >> text="F5"');
+    assert(await saveShown(p));
+    await p.click('text="Discard"');
+    await p.waitForSelector('#key-16 >> text="A"');
+    assert(!(await saveShown(p)));
+
+    // By typing it, then keep it.
+    await p.click('text="Type to assign"');
+    await p.keyboard.press('KeyM');
+    await p.waitForSelector('#key-16 >> text="M"');
+    await p.click('text="Stop typing"');
+    await p.click('text="Save to keyboard"');
+    await p.waitForSelector('text="Saved to the keyboard"');
+    assert(!(await saveShown(p)));
+  },
+
+  async 'the actuation point decides when a key is pressed'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Actuation');
+    await p.click('text="W A S D"');
+    await setNumber(p, 'Actuation point', '2.35');
+    for (const name of ['W', 'A', 'S', 'D']) await p.waitForSelector(`.key:has(.legend:text-is("${name}")) >> text="2.35"`);
+    await p.click('text="Rapid trigger"');
+    await setNumber(p, 'Press after moving down', '0.01');
+    await setNumber(p, 'Actuation point', '0.20');
+    await p.waitForSelector('text=finer than this sensor');
+    await p.keyboard.down('KeyD');
+    await p.waitForSelector('.key.down:has(.legend:text-is("D"))');
+    await p.keyboard.up('KeyD');
+    await p.waitForFunction(() => !document.querySelector('.key.down'));
+  },
+
+  async 'SOCD lets the last key win'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Key behaviour');
+    await p.click('text=Add opposing');
+    await p.waitForTimeout(200);
+    const down = (k) => p.waitForSelector(`.key.down:has(.legend:text-is("${k}"))`);
+    await p.keyboard.down('KeyA');
+    await down('A');
+    await p.keyboard.down('KeyD');
+    await down('D');
+    assert.equal(await p.locator('.key.down').count(), 1, 'both are down');
+    await p.keyboard.up('KeyD');
+    await down('A');
+    await p.keyboard.up('KeyA');
+  },
+
+  async 'calibration measures every key'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Calibration');
+    await p.click('text="Start calibration"');
+    await p.waitForSelector('text=/Press every key to the bottom: 0 of 86/');
+    await p.click('text="Press all keys for me"');
+    await p.waitForSelector('text="All keys calibrated. Save to keep it."');
+    assert.equal(await p.locator('.key.fault').count(), 0);
+    assert(await saveShown(p));
+
+    await p.fill('input[type=search]', 'jade');
+    assert.equal(await p.locator('.switch').count(), 1);
+    await p.click('.switch button');
+    await p.waitForSelector('.switch.picked');
+    await p.click('text="My switch is not listed"');
+    await p.fill('text=Maker and name', 'Example Switch & Co');
+    const link = await p.getAttribute('text="Request on GitHub"', 'href');
+    assert.equal(new URL(link).searchParams.get('title'), 'Switch request: Example Switch & Co');
+    await nav(p, 'Actuation');
+    await p.click('text="W A S D"');
+    assert.equal(await p.getAttribute('label.range >> nth=0 >> input[type=range]', 'max'), '3.5');
+  },
+
+  async 'effects can be chosen, written and stored'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Lighting');
+    await p.click('.codes >> text="Solid"');
+    await p.click('text="Write your own"');
+    await p.fill('textarea', 'rgb(1, 0, 0');
+    await p.waitForSelector('[role=alert]');
+    assert(await p.isDisabled('text="Store as effect 1"'));
+    await p.fill('textarea', 'rgb(1, 0, 0)');
+    await p.click('text="Store as effect 1"');
+    await p.waitForSelector('text="Stored as effect 1"');
+    await p.click('text="Effects"');
+    await p.waitForSelector('button[aria-pressed=true]:text-is("Own effect 1")');
+    await p.waitForTimeout(100);
+    assert.match(await led(p, '#key-16'), /^rgb\((?!0)\d+,? 0,? 0\)$/);
+  },
+
+  async 'games run on the keys'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Lighting');
+    await p.click('text="Games"');
+    await p.click('text="Play"');
+    await p.waitForSelector('.status:text("Length 3")');
+    await p.keyboard.press('ArrowDown');
+    const before = await p.$$eval('.key', (k) => k.map((e) => e.style.getPropertyValue('--led')).join());
+    await p.waitForTimeout(500);
+    const after = await p.$$eval('.key', (k) => k.map((e) => e.style.getPropertyValue('--led')).join());
+    assert.notEqual(before, after, 'the snake stands still');
+    await shot(p, 'snake');
+    await p.keyboard.press('Escape');
+    await p.click('text="Minesweeper"');
+    await p.click('text="Play"');
+    await p.waitForSelector('.status:text("mines, 0 flags")');
+    await p.keyboard.press('Shift+KeyQ');
+    await p.waitForSelector('.status:text("mines, 1 flags")');
+    await p.keyboard.press('KeyG');
+    await p.waitForTimeout(300);
+    await shot(p, 'mines');
+    await p.click('text="Stop"');
+  },
+
+  async 'macros are recorded'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Macros');
+    await p.click('text="Record"');
+    await p.keyboard.press('KeyH');
+    await p.keyboard.press('KeyI');
+    await p.click('text="Stop recording"');
+    const steps = await p.locator('.steps li').count();
+    assert(steps >= 4, `${steps} steps`);
+    assert(await saveShown(p));
+  },
+
+  async 'the demo hides what a board does not have'(open) {
+    const p = await open({}, '#demo');
+    const choose = (label) => p.selectOption('.bar select', { label });
+    await nav(p, 'Lighting');
+    await choose('Underglow');
+    assert.equal(await p.locator('.board.lit').count(), 0);
+    assert.equal(await p.locator('text="Games"').count(), 0);
+    assert((await p.locator('.glows i').count()) === 20);
+    await choose('Per-key');
+    assert.equal(await p.locator('.glows i').count(), 0);
+    await choose('None');
+    assert(!(await pages(p)).includes('Lighting'));
+  },
+
+  async 'a USB keyboard works over a bad cable'(open) {
+    const p = await open({ hid: [] });
+    await p.waitForSelector('.key');
+    await p.click('text="Connect keyboard"');
+    await p.waitForSelector('nav');
+    assert.equal(await p.locator('text="Demo board with LEDs:"').count(), 0);
+    await p.click('#key-16');
+    await p.click('.codes >> text="F5"');
+    await p.waitForSelector('text="Save to keyboard"');
+    await p.click('text="Save to keyboard"');
+    await p.waitForSelector('text="Saved to the keyboard"');
+
+    // Read it back over a new connection.
+    await p.click('button.name');
+    await p.waitForSelector('text="Open the demo"');
+    await p.click('text="Connect keyboard"');
+    await p.waitForSelector('#key-16 >> text="F5"');
+
+    await p.evaluate(() => window.unplug());
+    await p.waitForSelector('text=The keyboard was unplugged');
+    await p.waitForSelector('text="Open the demo"');
+  },
+
+  async 'a bare USB keyboard shows only what it has'(open) {
+    const p = await open({ hid: ['bare'] });
+    await p.waitForSelector('.key');
+    await p.click('text="Connect keyboard"');
+    await p.waitForSelector('nav');
+    assert.deepEqual(await pages(p), ['Keys', 'Actuation', 'Calibration', 'Layout', 'Settings']);
+    await nav(p, 'Actuation');
+    await p.click('text="W A S D"');
+    assert.equal(await p.locator('text="Rapid trigger"').count(), 0);
+    await nav(p, 'Settings');
+    assert.equal(await p.locator('text="8 kHz"').count(), 0);
+    assert.equal(await p.locator('text="N-key rollover"').count(), 0);
+  },
+};
+
+/// A HID device whose far end is the simulator process.
+async function fakeHid(page, args) {
+  const board = spawn(path.join(root, 'target/debug/examples/pipe'), args, { stdio: ['pipe', 'pipe', 'inherit'] });
+  let [buffer, waiting, count] = [Buffer.alloc(0), [], 0];
+  board.stdout.on('data', (d) => {
+    buffer = Buffer.concat([buffer, d]);
+    for (; buffer.length >= 64; buffer = buffer.subarray(64)) waiting.shift()([...buffer.subarray(0, 64)]);
+  });
+  await page.exposeFunction('boardReport', async (bytes) => {
+    board.stdin.write(Buffer.from(bytes));
+    const reply = await new Promise((r) => waiting.push(r));
+    count += 1;
+    if (count % 41 === 0) return null;
+    if (count % 53 === 0) reply[9] ^= 0x10;
+    return reply;
+  });
+  await page.addInitScript(() => {
+    const device = {
+      opened: false,
+      productName: 'HEH87',
+      collections: [{ usagePage: 1, usage: 6 }, { usagePage: 0xff48, usage: 1 }],
+      oninputreport: null,
+      async open() { this.opened = true; },
+      async close() { this.opened = false; },
+      async sendReport(id, data) {
+        if (!this.opened) throw new DOMException('The device is closed', 'InvalidStateError');
+        const bytes = new Uint8Array(data.buffer ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+        window.boardReport([...bytes]).then((r) => r && this.oninputreport?.({ reportId: id, device: this, data: new DataView(new Uint8Array(r).buffer) }));
+      },
+    };
+    const hid = { ondisconnect: null, onconnect: null, getDevices: async () => [], requestDevice: async () => [device] };
+    Object.defineProperty(Navigator.prototype, 'hid', { configurable: true, get: () => hid });
+    window.unplug = () => { device.opened = false; hid.ondisconnect?.({ device }); };
+  });
+  return board;
+}
+
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const browser = await chromium.launch();
+  let failed = 0;
+  const run = async ([name, test]) => {
+    const [cleanup, noise] = [[], []];
+    const open = async ({ hid, ...options }, hash = '') => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...options });
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      // Chromium's remark about preloading says nothing about this page.
+      page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/integrity. attribute/.test(m.text()) && noise.push(m.text()));
+      page.on('pageerror', (e) => noise.push(e.message));
+      if (hid) { const board = await fakeHid(page, hid); cleanup.push(() => board.kill()); }
+      cleanup.push(() => context.close());
+      await page.goto(`http://localhost:${server.address().port}/${hash}`);
+      if (hash) await page.waitForSelector('nav');
+      cleanup.page = page;
+      return page;
+    };
+    try {
+      await test(open);
+      assert.deepEqual([...new Set(noise)], [], 'console output');
+      console.log('ok   ', name);
+    } catch (e) {
+      failed += 1;
+      console.log('FAIL ', name, '\n', e.message, [...new Set(noise)]);
+      if (cleanup.page) await shot(cleanup.page, `failed-${name.replace(/\W+/g, '-')}`).catch(() => {});
+    }
+    for (const c of cleanup) await c();
+  };
+  // Three at a time: each page repaints a whole keyboard sixty times a second.
+  const queue = Object.entries(tests).filter(([n]) => n.includes(process.env.ONLY || ''));
+  await Promise.all([0, 1, 2].map(async () => { while (queue.length) await run(queue.shift()); }));
+  await browser.close();
+  server.close();
+  process.exit(failed ? 1 : 0);
+})();

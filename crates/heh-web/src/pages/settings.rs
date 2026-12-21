@@ -1,5 +1,4 @@
 use crate::{
-    keys,
     state::use_app,
     ui::{Range, Segmented, Toggle},
 };
@@ -24,6 +23,7 @@ struct File {
     macros: Vec<Vec<Vec<u8>>>,
 }
 
+const WIN_LOCK_HELP: &str = "To switch this while playing, assign \"Win lock\" to a key on the Keys page.";
 const FORMAT: &str = "heh-profile";
 
 fn pack<T: Wire>(items: &[T]) -> Vec<Vec<u8>> {
@@ -114,7 +114,7 @@ pub fn Settings() -> impl IntoView {
         let Some(file) = input.files().and_then(|f| f.get(0)) else { return };
         input.set_value("");
         spawn_local(async move {
-            let text = JsFuture::from(file.text()).await.map(|t| JsValue::from(t).as_string().unwrap_or_default());
+            let text = JsFuture::from(file.text()).await.map(|t| t.as_string().unwrap_or_default());
             let name = app.session.with_untracked(|s| s.as_ref().map(|s| s.board.name.clone()).unwrap_or_default());
             let like = app.profile.get_untracked();
             match text.map_err(|_| "The file could not be read.".to_string()).and_then(|t| import(&t, &name, &like)) {
@@ -174,6 +174,7 @@ pub fn Settings() -> impl IntoView {
                 </Show>
                 <Toggle
                     label="Lock the Windows key"
+                    help=WIN_LOCK_HELP
                     on=Signal::derive(move || s().win_lock)
                     set=Callback::new(move |on| app.edit_settings(|s| s.win_lock = on))
                 />
@@ -224,7 +225,7 @@ pub fn Settings() -> impl IntoView {
                 </Show>
                 <Toggle
                     label="Keep learning the bottom"
-                    help="If a key goes deeper than during calibration, remember it."
+                    help="If a key goes deeper than during calibration, use that as its bottom."
                     on=Signal::derive(move || s().auto_calibrate)
                     set=Callback::new(move |on| app.edit_settings(|s| s.auto_calibrate = on))
                 />
@@ -298,9 +299,6 @@ pub fn Settings() -> impl IntoView {
                         <button type="button" class="quiet" on:click=move |_| sure.set(false)>"Keep them"</button>
                     </div>
                 </Show>
-                <p class="hint">
-                    {format!("Tip: the \"{}\" key can be placed on any layer.", keys::name(keycode::system::WIN_LOCK))}
-                </p>
             </div>
         </section>
     }

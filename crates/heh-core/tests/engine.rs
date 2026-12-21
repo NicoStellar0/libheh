@@ -198,3 +198,30 @@ fn fits_published_flux() {
     assert!((ratio - 905.0 / 102.0).abs() < 0.01, "{ratio}");
     assert!((0.3..3.0).contains(&m.gap_mm), "implausible gap {}", m.gap_mm);
 }
+
+#[test]
+fn a_deeper_bottom_is_learned_from_holding_not_from_one_spike() {
+    let curve = MAGNET.curve(1, 4000);
+    let act = Actuation::default();
+    let set = Settings { bottom_deadzone_um: 0, ..Default::default() };
+    // A calibration that stopped 1500 counts early, for both magnet poles.
+    for sign in [1i32, -1] {
+        let at = |counts: i32| (32768 + sign * counts) as u16;
+        let c = Calibration { bottom: at(23500), ..cal(160) };
+        let mut key = KeyEngine::default();
+        let depth_at_old_bottom = |key: &mut KeyEngine| {
+            (0..50).for_each(|_| {
+                key.update(at(23500), &c, &curve, &act, &set);
+            });
+            key.travel_um()
+        };
+        key.update(at(32000), &c, &curve, &act, &set);
+        assert!(depth_at_old_bottom(&mut key) >= 3995, "one spike must not move the bottom");
+        (0..4000).for_each(|_| {
+            key.update(at(25000), &c, &curve, &act, &set);
+        });
+        assert_eq!(key.travel_um(), 4000);
+        let z = depth_at_old_bottom(&mut key);
+        assert!((3850..3980).contains(&z), "old bottom now reads {z}");
+    }
+}

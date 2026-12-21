@@ -1,3 +1,4 @@
-[target.wasm32-unknown-unknown]
-# WebHID bindings
+[build]
+# WebHID bindings, which web-sys still calls unstable. Native builds need the
+# flag as well, for the unit tests of heh-web.
 rustflags = ["--cfg=web_sys_unstable_apis"]

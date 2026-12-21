@@ -43,6 +43,8 @@ pub struct KeyEngine {
     trigger: Trigger,
     hint: u8,
     drift: i32,
+    /// How far below the calibrated bottom the key has been held, in counts.
+    deeper: u16,
     travel: u16,
 }
 
@@ -71,8 +73,10 @@ impl KeyEngine {
         if !set.temp_comp {
             self.drift = 0;
         }
-        let shift = |v: u16| (v as i32 + (self.drift >> DRIFT_SHIFT)).clamp(0, 65535) as u16;
-        let norm = normalise(value, shift(cal.rest), shift(cal.bottom));
+        let drift = self.drift >> DRIFT_SHIFT;
+        let shift = |v: u16| (v as i32 + drift).clamp(0, 65535) as u16;
+        let bottom = self.bottom(value, shift(cal.bottom), cal, set.auto_calibrate);
+        let norm = normalise(value, shift(cal.rest), bottom);
         let mut z = travel_um(curve, norm, &mut self.hint);
 
         if z <= set.top_deadzone_um {
@@ -91,6 +95,29 @@ impl KeyEngine {
             self.drift = (self.drift + error).clamp(-limit, limit);
         }
         pressed
+    }
+
+    /// The calibrated bottom, moved further out if the key has been held below
+    /// it. One count per scan, so a stray sample changes nothing, and the
+    /// total is limited to 1/8 of the span. Kept in RAM only.
+    fn bottom(&mut self, value: u16, bottom: u16, cal: &Calibration, learn: bool) -> u16 {
+        if !learn {
+            self.deeper = 0;
+            return bottom;
+        }
+        let inverted = cal.bottom < cal.rest;
+        let past = if inverted { bottom.saturating_sub(value) } else { value.saturating_sub(bottom) };
+        // Three standard deviations are noise, not depth.
+        let noise = (cal.noise_x10 as u32 * 3 / 10) as u16;
+        if past > self.deeper.saturating_add(noise) {
+            self.deeper = (self.deeper + 1).min(cal.span() / 8);
+        }
+        let deeper = self.deeper;
+        if inverted {
+            bottom.saturating_sub(deeper)
+        } else {
+            bottom.saturating_add(deeper)
+        }
     }
 }
 

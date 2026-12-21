@@ -219,7 +219,11 @@ pub fn keymap(layers: usize) -> Vec<Vec<u16>> {
     for v in VARIANTS {
         map[0][v.0 as usize - 1] = v.5 as u16;
     }
-    let mut set = |l: usize, id: usize, code: u16| map[l][id - 1] = code;
+    let mut set = |l: usize, id: usize, code: u16| {
+        if let Some(layer) = map.get_mut(l) {
+            layer[id - 1] = code;
+        }
+    };
     set(0, 94, layer(LayerOp::Momentary, 1));
     set(0, 66, layer(LayerOp::Momentary, 1));
     for (id, code) in [

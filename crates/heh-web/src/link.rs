@@ -32,8 +32,16 @@ impl Transport for Link {
 
 type Waiting = Rc<RefCell<Option<(u8, oneshot::Sender<Packet>)>>>;
 
+thread_local! {
+    /// The newest connection. An older one to the same device may end later and
+    /// must not close it any more.
+    static NEWEST: RefCell<Option<(u32, HidDevice)>> = const { RefCell::new(None) };
+    static CLOSING: RefCell<Option<js_sys::Promise>> = const { RefCell::new(None) };
+}
+
 pub struct Usb {
     pub device: HidDevice,
+    id: u32,
     waiting: Waiting,
     _on_report: Closure<dyn FnMut(HidInputReportEvent)>,
 }
@@ -71,6 +79,10 @@ pub async fn remembered() -> Option<HidDevice> {
 
 impl Usb {
     pub async fn open(device: HidDevice) -> Result<Self, String> {
+        let closing = CLOSING.take();
+        if let Some(closing) = closing {
+            let _ = JsFuture::from(closing).await;
+        }
         if !device.opened() {
             JsFuture::from(device.open()).await.map_err(|e| {
                 format!("Could not open the keyboard: {}. Close other tabs or programs using it.", text(e))
@@ -80,7 +92,7 @@ impl Usb {
         let inbox = waiting.clone();
         let on_report = Closure::new(move |event: HidInputReportEvent| {
             let data = event.data();
-            if data.byte_length() as usize != PACKET {
+            if data.byte_length() != PACKET {
                 return;
             }
             let mut bytes = [0; PACKET];
@@ -96,7 +108,12 @@ impl Usb {
             }
         });
         device.set_oninputreport(Some(on_report.as_ref().unchecked_ref()));
-        Ok(Self { device, waiting, _on_report: on_report })
+        let id = NEWEST.with_borrow_mut(|n| {
+            let id = n.as_ref().map_or(0, |(id, _)| id.wrapping_add(1));
+            *n = Some((id, device.clone()));
+            id
+        });
+        Ok(Self { device, id, waiting, _on_report: on_report })
     }
 
     async fn transact(&self, request: &Packet) -> Result<Packet, Error> {
@@ -118,10 +135,10 @@ impl Usb {
 
 impl Drop for Usb {
     fn drop(&mut self) {
+        if NEWEST.with_borrow(|n| n.as_ref().is_some_and(|(id, d)| *id != self.id && *d == self.device)) {
+            return;
+        }
         self.device.set_oninputreport(None);
-        let closing = self.device.close();
-        wasm_bindgen_futures::spawn_local(async move {
-            let _ = JsFuture::from(closing).await;
-        });
+        CLOSING.set(Some(self.device.close().unchecked_into()));
     }
 }

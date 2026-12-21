@@ -1,7 +1,8 @@
 use crate::{
     config::REPOSITORY,
-    link, switches,
+    link,
     state::{use_app, LinkState, Page},
+    switches,
     ui::{Keyboard, Scope},
 };
 use heh_fx::BUILTIN;
@@ -26,7 +27,7 @@ pub fn Landing() -> impl IntoView {
             focus.set(Some(16));
         }
     });
-    let docs = |file: &str| format!("{REPOSITORY}/blob/main/webdriver/docs/{file}");
+    let docs = |file: &str| format!("{REPOSITORY}/blob/HEAD/webdriver/docs/{file}");
     view! {
         <div class="landing">
             <header>
@@ -34,7 +35,7 @@ pub fn Landing() -> impl IntoView {
                 <a href=REPOSITORY target="_blank" rel="noopener">"Source code"</a>
             </header>
             <section class="hero">
-                <h1>"Set up your Hall-effect keyboard in the browser"</h1>
+                <h1>"Set up your Hall\u{2011}effect keyboard in the browser"</h1>
                 <p>"Type something. The keyboard below is simulated down to its magnets, and it is listening to yours."</p>
                 <Keyboard />
                 <div class="tools">
@@ -94,7 +95,7 @@ pub fn Landing() -> impl IntoView {
                     <li><a href=docs("PROTOCOL.md") target="_blank" rel="noopener">"Read the protocol"</a></li>
                     <li><a href=docs("EFFECTS.md") target="_blank" rel="noopener">"Write a light effect"</a></li>
                     <li>
-                        <a href=format!("{REPOSITORY}/blob/main/webdriver/CONTRIBUTING.md") target="_blank" rel="noopener">
+                        <a href=format!("{REPOSITORY}/blob/HEAD/webdriver/CONTRIBUTING.md") target="_blank" rel="noopener">
                             {format!("Add a switch to the {} listed so far", switches::all().len())}
                         </a>
                     </li>

@@ -91,6 +91,8 @@ pub struct VirtualBoard {
     fx_upload: Vec<Vec<u8>>,
     calibrating: Calibrating,
     streaming: bool,
+    /// What the board claims to have. Tests take things away from it.
+    pub capabilities: Capabilities,
     /// Last streamed frame per zone.
     pub frames: [Vec<[u8; 3]>; 2],
     /// Signal offset caused by heat, in 16-bit counts.
@@ -139,6 +141,24 @@ impl VirtualBoard {
         descriptor.truncate(n);
         let config = Config::factory(calibration);
         Self {
+            capabilities: Capabilities {
+                features: Features(0x1FFF),
+                polling: PollingRates(0xF),
+                keys: KEYS as u8,
+                layers: LAYERS as u8,
+                profiles: PROFILES as u8,
+                advanced_slots: ADVANCED as u8,
+                macros: MACROS as u8,
+                curves: CURVES as u8,
+                per_key_leds: KEYS as u8,
+                underglow_leds: 20,
+                effects: heh_fx::BUILTIN.len() as u8,
+                fx_slots: FX_SLOTS as u8,
+                fx_max_len: FX_MAX as u16,
+                adc_bits: 12,
+                scan_hz: 16_000,
+                descriptor_len: descriptor.len() as u16,
+            },
             flash: config.clone(),
             config,
             descriptor,
@@ -182,12 +202,13 @@ impl VirtualBoard {
 
     /// Advance by whole milliseconds, scanning the matrix once per millisecond.
     pub fn tick(&mut self, ms: u32) {
+        let mounted = self.visible_keys();
         for _ in 0..ms.min(250) {
-            self.scan();
+            self.scan(&mounted);
         }
     }
 
-    fn scan(&mut self) {
+    fn scan(&mut self, mounted: &[u8]) {
         const SPEED_UM_PER_MS: f64 = 45.0;
         let profile = &self.config.profiles[self.config.settings.profile as usize];
         for k in 0..KEYS {
@@ -214,6 +235,10 @@ impl VirtualBoard {
                 self.reported[pair[0]] = out[0];
                 self.reported[pair[1]] = out[1];
             }
+        }
+        // A position without a switch must never type.
+        for (k, on) in self.reported.iter_mut().enumerate() {
+            *on &= mounted.binary_search(&(k as u8)).is_ok();
         }
         self.calibrate();
         if self.calibrating.phase != CalibrationPhase::Idle {
@@ -329,24 +354,7 @@ impl Device for VirtualBoard {
     }
 
     fn capabilities(&self) -> Capabilities {
-        Capabilities {
-            features: Features(0x1FFF),
-            polling: PollingRates(0xF),
-            keys: KEYS as u8,
-            layers: LAYERS as u8,
-            profiles: PROFILES as u8,
-            advanced_slots: ADVANCED as u8,
-            macros: MACROS as u8,
-            curves: CURVES as u8,
-            per_key_leds: KEYS as u8,
-            underglow_leds: 20,
-            effects: heh_fx::BUILTIN.len() as u8,
-            fx_slots: FX_SLOTS as u8,
-            fx_max_len: FX_MAX as u16,
-            adc_bits: 12,
-            scan_hz: 16_000,
-            descriptor_len: self.descriptor.len() as u16,
-        }
+        self.capabilities
     }
 
     fn settings(&self) -> Settings {

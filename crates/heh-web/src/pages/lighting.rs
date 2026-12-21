@@ -23,7 +23,11 @@ pub fn Lighting() -> impl IntoView {
     // Fall back to what the board has, for example when it only has underglow.
     let zone = Signal::derive(move || {
         let z = zones.get();
-        if z.contains(&wanted.get()) { wanted.get() } else { z.first().copied().unwrap_or(Zone::PerKey) }
+        if z.contains(&wanted.get()) {
+            wanted.get()
+        } else {
+            z.first().copied().unwrap_or(Zone::PerKey)
+        }
     });
     let tab = RwSignal::new(Tab::Effects);
     let games = move || app.has(Features::LED_STREAM) && app.session().caps.per_key_leds > 0;
@@ -313,7 +317,7 @@ fn Editor(zone: Signal<Zone>) -> impl IntoView {
                     <dt>"wave  tri  noise  hash  mix  smoothstep"</dt><dd>"Shapes and randomness."</dd>
                 </dl>
                 <p>
-                    <a href=format!("{REPOSITORY}/blob/main/webdriver/docs/EFFECTS.md") target="_blank" rel="noopener">
+                    <a href=format!("{REPOSITORY}/blob/HEAD/webdriver/docs/EFFECTS.md") target="_blank" rel="noopener">
                         "Full language guide, and how to publish your effect"
                     </a>
                 </p>
@@ -329,7 +333,12 @@ mod tests {
     #[test]
     fn colours_survive_the_picker() {
         for hex in ["#ff0000", "#00ff00", "#0000ff", "#ffffff", "#000000", "#ffff00"] {
-            assert_eq!(to_hex(from_hex(hex).unwrap()), hex.replace("ffff00", "ffff00"));
+            let back = to_hex(from_hex(hex).unwrap());
+            // The keyboard stores 256 hues, so a channel may be off by a step.
+            let channels = |h: &str| [1, 3, 5].map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap());
+            for (a, b) in channels(&back).into_iter().zip(channels(hex)) {
+                assert!(a.abs_diff(b) <= 3, "{hex} became {back}");
+            }
         }
         for h in 0..=255 {
             let c = Hsv { h, s: 255, v: 255 };

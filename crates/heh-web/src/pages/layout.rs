@@ -14,7 +14,8 @@ pub fn Layout() -> impl IntoView {
             .iter()
             .enumerate()
             .map(|(g, group)| {
-                let options: Vec<(u8, String)> = group.choices.iter().cloned().enumerate().map(|(i, c)| (i as u8, c)).collect();
+                let options: Vec<(u8, String)> =
+                    group.choices.iter().cloned().enumerate().map(|(i, c)| (i as u8, c)).collect();
                 view! {
                     <div class="row">
                         <span>{group.name.clone()}</span>
