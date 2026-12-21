@@ -534,7 +534,7 @@ impl Device for VirtualBoard {
         }
         let first = first as usize;
         let leds = self.frames[zone as usize].get_mut(first..first + rgb.len() / 3).ok_or(Status::OutOfRange)?;
-        for (led, c) in leds.iter_mut().zip(rgb.chunks_exact(3)) {
+        for (led, c) in leds.iter_mut().zip(rgb.as_chunks::<3>().0) {
             led.copy_from_slice(c);
         }
         Ok(())
