@@ -193,7 +193,7 @@ pub fn Neighbours() -> impl IntoView {
                     {move || if on.get() { "Stop measuring" } else { "Measure" }}
                 </button>
                 <Show when=move || on.get() && app.is_demo()>
-                    <button type="button" on:click=move |_| press_some(app)>"Press some keys for me"</button>
+                    <button type="button" on:click=move |_| press_some(app, on, found)>"Press some keys for me"</button>
                 </Show>
             </div>
             <Show when=move || on.get()>
@@ -204,16 +204,32 @@ pub fn Neighbours() -> impl IntoView {
     }
 }
 
-fn press_some(app: App) {
+fn press_some(app: App, on: RwSignal<bool>, found: RwSignal<Influence>) {
     let keys: Vec<u8> = untrack(|| visible(app)).into_iter().step_by(9).collect();
     spawn_local(async move {
         for k in keys {
             app.sim_press(k, 1.0);
-            TimeoutFuture::new(450).await;
+            // A slow computer gets fewer readings, so count them, not the time.
+            wait(found, |f| f.pressed == Some(k) && f.n >= 2 * ENOUGH).await;
             app.sim_press(k, 0.0);
+            wait(found, |f| f.pressed.is_none()).await;
             TimeoutFuture::new(200).await;
+            if on.try_get_untracked() != Some(true) {
+                break;
+            }
         }
     });
+}
+
+/// Until `done`, for up to three seconds.
+async fn wait(found: RwSignal<Influence>, done: impl Fn(&Influence) -> bool) {
+    for _ in 0..60 {
+        TimeoutFuture::new(50).await;
+        // Nothing to wait for if the page is gone.
+        if found.try_with_untracked(&done).unwrap_or(true) {
+            break;
+        }
+    }
 }
 
 #[cfg(test)]
