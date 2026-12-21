@@ -1,0 +1,14 @@
+[package]
+name = "heh-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Key engine: linearisation, filtering, rapid trigger, SOCD (no_std)"
+
+[dependencies]
+heh-protocol.workspace = true
+libm = "0.2"
+
+[lints]
+workspace = true

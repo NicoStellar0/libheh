@@ -1,0 +1,18 @@
+[package]
+name = "heh-fx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Lighting language: compiler, bytecode verifier and VM (no_std)"
+
+[features]
+default = ["compiler"]
+## Text to bytecode. Needs `alloc`; firmware only needs the VM.
+compiler = []
+
+[dependencies]
+libm = "0.2"
+
+[lints]
+workspace = true

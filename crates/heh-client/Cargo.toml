@@ -1,0 +1,20 @@
+[package]
+name = "heh-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Typed, retrying client for the keyboard protocol, independent of the transport"
+
+[dependencies]
+heh-protocol.workspace = true
+heh-core.workspace = true
+heh-fx.workspace = true
+futures = { version = "0.3", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+heh-sim.workspace = true
+futures = { version = "0.3", features = ["executor"] }
+
+[lints]
+workspace = true
