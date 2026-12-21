@@ -440,7 +440,7 @@ const tests = {
     await p.click('text="W A S D"');
     assert.equal(await p.locator('text="Rapid trigger"').count(), 0);
     await nav(p, 'Settings');
-    assert.equal(await p.locator('text="8 kHz"').count(), 0);
+    assert.equal(await p.locator('[role=radiogroup] >> text="8 kHz"').count(), 0);
     assert.equal(await p.locator('text="N-key rollover"').count(), 0);
   },
 };

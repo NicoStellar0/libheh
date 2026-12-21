@@ -1,0 +1,20 @@
+[package]
+name = "heh-keyboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A complete Hall-effect keyboard apart from its hardware drivers (no_std)"
+
+[dependencies]
+heh-protocol.workspace = true
+heh-core.workspace = true
+heh-fx.workspace = true
+libm = "0.2"
+
+[dev-dependencies]
+heh-fx = { workspace = true, features = ["compiler"] }
+serde_json = "1"
+
+[lints]
+workspace = true

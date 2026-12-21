@@ -1,8 +1,39 @@
-//! Geometry of the HEH87 PCB, taken from `02_LAYOUT_COORDS.json`.
+//! The HEH87: positions from `02_LAYOUT_COORDS.json`, wiring from
+//! `docs/HEH87_hall_mux_map.csv`. The tests compare both.
 
-use heh_protocol::{keycode, KeyShape, LayoutGroup, NONE};
+use crate::board::*;
+use crate::config::Code;
+use heh_core::Magnet;
+use heh_protocol::keycode::{layer, media, system, LayerOp, TRANSPARENT};
+use heh_protocol::*;
 
 pub const KEYS: usize = 97;
+pub const GLOW: usize = 20;
+pub const NAME: &str = "HEH87";
+
+/// The board, with whatever depends on who runs the code.
+pub const fn board(mcu: Mcu, firmware: [u8; 3], frames_per_ms: u32, image_room: u32) -> Board<KEYS, GLOW> {
+    Board {
+        name: NAME,
+        vendor: "HEH",
+        firmware,
+        mcu,
+        shapes: &SHAPES,
+        underglow: &UNDERGLOW,
+        groups: GROUPS,
+        keymap: &KEYMAP,
+        magnet: MAGNET,
+        travel_um: 4000,
+        assumed_span: 17_000,
+        adc_bits: 12,
+        frames_per_ms,
+        polling: PollingRates(0xF),
+        image_room,
+    }
+}
+
+/// Stands in for the switch until somebody measures it.
+pub const MAGNET: Magnet = Magnet { radius_mm: 1.45, length_mm: 3.0, gap_mm: 1.3 };
 
 pub const GROUPS: &[LayoutGroup] = &[
     LayoutGroup { name: "Backspace", choices: &["2u", "Split"] },
@@ -131,7 +162,7 @@ const FIXED: &[Row] = &[
 
 /// `(id, x, y, w, h, usage, group, choice mask, flags)`
 #[rustfmt::skip]
-const VARIANTS: &[(u8, f32, f32, f32, f32, u8, u8, u8, u8)] = &[
+const VARIANTS: [(u8, f32, f32, f32, f32, u8, u8, u8, u8); 19] = [
     (83, 14.0,   1.75, 2.0,  1.0, 0x2A, 0, 0b01, 0),
     (84, 13.5,   1.75, 1.0,  1.0, 0x31, 0, 0b10, 0),
     (85, 14.5,   1.75, 1.0,  1.0, 0x2A, 0, 0b10, 0),
@@ -154,7 +185,7 @@ const VARIANTS: &[(u8, f32, f32, f32, f32, u8, u8, u8, u8)] = &[
     (97, 9.5,    5.75, 3.0,  1.0, 0x2C, 5, 0b10, 0),
 ];
 
-const UNDERGLOW_MM: [(f32, f32); 20] = [
+const UNDERGLOW_MM: [(f32, f32); GLOW] = [
     (27.0, 19.5),
     (92.0, 19.5),
     (135.0, 19.5),
@@ -177,9 +208,29 @@ const UNDERGLOW_MM: [(f32, f32); 20] = [
     (11.5, 42.3),
 ];
 
+/// Multiplexer and its input for every sensor. [`DIRECT`] has a pin of its own.
+#[rustfmt::skip]
+pub const SENSORS: [(u8, u8); KEYS] = [
+    (0, 6), (0, 4), (1, 5), (0, 7), (0, 5), (1, 7), (0, 2), (0, 0), (1, 4), (4, 7),
+    (1, 6), (1, 0), (3, 7), (1, 3), (1, 1), (3, 3), (2, 7), (1, 2), (3, 2), (2, 6),
+    (3, 1), (2, 0), (2, 5), (2, 4), (3, 6), (3, 5), (3, 4), (3, 0), (11, 2), (11, 1),
+    (11, 5), (11, 4), (4, 6), (4, 5), (4, 4), (4, 3), (4, 1), (4, 0), (4, 2), (5, 2),
+    (5, 7), (5, 3), (5, 1), (5, 5), (11, 3), (11, 7), (5, 0), (11, 6), (6, 7), (6, 5),
+    (6, 4), (8, 2), (5, 6), (6, 6), (6, 1), (6, 3), (6, 2), (10, 3), (5, 4), (7, 3),
+    (7, 7), (7, 2), (7, 1), (7, 6), (7, 0), (7, 4), (9, 3), (8, 3), (8, 6), (8, 7),
+    (8, 1), (8, 0), (8, 5), (9, 6), (9, 5), (8, 4), (9, 4), (9, 2), (9, 1), (9, 0),
+    (0, 1), (0, 3), (10, 7), (6, 0), (10, 6), (10, 4), (10, 1), (10, 2), (10, 5), (2, 2),
+    (2, 1), (2, 3), (7, 5), (9, 7), (10, 0), (11, 0), (12, 0),
+];
+pub const DIRECT: u8 = 12;
+
+/// Key units to sixteenths.
+const fn q(v: f32) -> u16 {
+    (v * 16.0 + 0.5) as u16
+}
+
 #[allow(clippy::too_many_arguments)]
-fn shape(id: u8, x: f32, y: f32, w: f32, h: f32, group: u8, choices: u8, flags: u8) -> KeyShape {
-    let q = |v: f32| (v * 16.0).round() as u16;
+const fn shape(id: u8, x: f32, y: f32, w: f32, h: f32, group: u8, choices: u8, flags: u8) -> KeyShape {
     KeyShape {
         key: id - 1,
         led: id - 1,
@@ -193,64 +244,100 @@ fn shape(id: u8, x: f32, y: f32, w: f32, h: f32, group: u8, choices: u8, flags: 
     }
 }
 
-pub fn shapes() -> Vec<KeyShape> {
-    let fixed = FIXED
-        .iter()
-        .flat_map(|(y, keys)| keys.iter().map(move |(id, x, w, _)| shape(*id, *x, *y, *w, 1.0, NONE, 0, 0)));
-    let variants = VARIANTS.iter().map(|&(id, x, y, w, h, _, g, c, f)| shape(id, x, y, w, h, g, c, f));
-    fixed.chain(variants).collect()
+const fn fixed_keys() -> usize {
+    let (mut row, mut n) = (0, 0);
+    while row < FIXED.len() {
+        n += FIXED[row].1.len();
+        row += 1;
+    }
+    n
 }
 
-pub fn underglow() -> Vec<(u16, u16)> {
-    // Offsets from the `board` section: key unit 0 lies at -1.431 / -0.581 mm.
-    let q = |mm: f32, off: f32| ((mm + off) / 19.05 * 16.0).round() as u16;
-    UNDERGLOW_MM.iter().map(|(x, y)| (q(*x, 1.431), q(*y, 0.581))).collect()
-}
+// Loops instead of iterators, so that the tables end up in flash.
+pub const SHAPES: [KeyShape; fixed_keys() + VARIANTS.len()] = {
+    let mut out = [shape(1, 1.0, 1.0, 1.0, 1.0, NONE, 0, 0); fixed_keys() + VARIANTS.len()];
+    let (mut n, mut row) = (0, 0);
+    while row < FIXED.len() {
+        let (y, keys) = FIXED[row];
+        let mut i = 0;
+        while i < keys.len() {
+            let (id, x, w, _) = keys[i];
+            out[n] = shape(id, x, y, w, 1.0, NONE, 0, 0);
+            (n, i) = (n + 1, i + 1);
+        }
+        row += 1;
+    }
+    let mut i = 0;
+    while i < VARIANTS.len() {
+        let (id, x, y, w, h, _, group, choices, flags) = VARIANTS[i];
+        out[n] = shape(id, x, y, w, h, group, choices, flags);
+        (n, i) = (n + 1, i + 1);
+    }
+    out
+};
 
-/// Base layer plus an Fn layer reachable from split right shift and right GUI.
-pub fn keymap(layers: usize) -> Vec<Vec<u16>> {
-    use keycode::{layer, media, system, LayerOp};
-    let mut map = vec![vec![keycode::TRANSPARENT; KEYS]; layers];
-    for (_, keys) in FIXED {
-        for (id, _, _, usage) in *keys {
-            map[0][*id as usize - 1] = *usage as u16;
-        }
+pub const UNDERGLOW: [(u16, u16); GLOW] = {
+    let mut out = [(0, 0); GLOW];
+    let mut i = 0;
+    while i < GLOW {
+        // Offsets from the `board` section: key unit 0 lies at -1.431 / -0.581 mm.
+        let (x, y) = UNDERGLOW_MM[i];
+        out[i] = (q((x + 1.431) / 19.05), q((y + 0.581) / 19.05));
+        i += 1;
     }
-    for v in VARIANTS {
-        map[0][v.0 as usize - 1] = v.5 as u16;
-    }
-    let mut set = |l: usize, id: usize, code: u16| {
-        if let Some(layer) = map.get_mut(l) {
-            layer[id - 1] = code;
+    out
+};
+
+/// The second layer, reachable from split right shift and right GUI.
+#[rustfmt::skip]
+const FN_LAYER: [(usize, u16); 22] = [
+    (1, system::BOOTLOADER),
+    (2, media::BRIGHT_DOWN),
+    (3, media::BRIGHT_UP),
+    (33, media::PREV),
+    (34, media::PLAY),
+    (35, media::NEXT),
+    (41, media::MUTE),
+    (49, media::VOL_DOWN),
+    (50, media::VOL_UP),
+    (5, system::PROFILE),
+    (6, system::PROFILE + 1),
+    (11, system::PROFILE + 2),
+    (12, system::PROFILE + 3),
+    (23, system::WIN_LOCK),
+    (71, system::LED_TOGGLE),
+    (72, system::LED_NEXT),
+    (73, system::LED_FASTER),
+    (74, system::GLOW_TOGGLE),
+    (75, system::LED_HUE),
+    (76, system::LED_SLOWER),
+    (77, system::LED_BRIGHTER),
+    (79, system::LED_DIMMER),
+];
+
+pub const KEYMAP: [[Code; KEYS]; LAYERS] = {
+    let mut map = [[Code(TRANSPARENT); KEYS]; LAYERS];
+    let mut row = 0;
+    while row < FIXED.len() {
+        let keys = FIXED[row].1;
+        let mut i = 0;
+        while i < keys.len() {
+            map[0][keys[i].0 as usize - 1] = Code(keys[i].3 as u16);
+            i += 1;
         }
-    };
-    set(0, 94, layer(LayerOp::Momentary, 1));
-    set(0, 66, layer(LayerOp::Momentary, 1));
-    for (id, code) in [
-        (1, system::BOOTLOADER),
-        (2, media::BRIGHT_DOWN),
-        (3, media::BRIGHT_UP),
-        (33, media::PREV),
-        (34, media::PLAY),
-        (35, media::NEXT),
-        (41, media::MUTE),
-        (49, media::VOL_DOWN),
-        (50, media::VOL_UP),
-        (5, system::PROFILE),
-        (6, system::PROFILE + 1),
-        (11, system::PROFILE + 2),
-        (12, system::PROFILE + 3),
-        (23, system::WIN_LOCK),
-        (71, system::LED_TOGGLE),
-        (72, system::LED_NEXT),
-        (73, system::LED_FASTER),
-        (74, system::GLOW_TOGGLE),
-        (75, system::LED_HUE),
-        (76, system::LED_SLOWER),
-        (77, system::LED_BRIGHTER),
-        (79, system::LED_DIMMER),
-    ] {
-        set(1, id, code);
+        row += 1;
+    }
+    let mut i = 0;
+    while i < VARIANTS.len() {
+        map[0][VARIANTS[i].0 as usize - 1] = Code(VARIANTS[i].5 as u16);
+        i += 1;
+    }
+    map[0][94 - 1] = Code(layer(LayerOp::Momentary, 1));
+    map[0][66 - 1] = Code(layer(LayerOp::Momentary, 1));
+    let mut i = 0;
+    while i < FN_LAYER.len() {
+        map[1][FN_LAYER[i].0 - 1] = Code(FN_LAYER[i].1);
+        i += 1;
     }
     map
-}
+};

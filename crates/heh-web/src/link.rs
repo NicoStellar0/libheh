@@ -28,6 +28,10 @@ impl Transport for Link {
             Link::Sim(board) => Ok(handle(&mut *board.borrow_mut(), &request.0).packet),
         }
     }
+
+    async fn pause(&self) {
+        TimeoutFuture::new(20).await;
+    }
 }
 
 type Waiting = Rc<RefCell<Option<(u8, oneshot::Sender<Packet>)>>>;

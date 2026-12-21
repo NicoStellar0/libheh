@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal -t ${{ matrix.target }} && rustup default stable
-      - run: cargo build --release --locked --target ${{ matrix.target }} -p heh-protocol -p heh-core -p heh-fx --no-default-features
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p heh-protocol -p heh-core -p heh-fx -p heh-keyboard --no-default-features
 
   page:
     runs-on: ubuntu-latest

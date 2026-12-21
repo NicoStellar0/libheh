@@ -525,6 +525,7 @@ version = "0.1.0"
 dependencies = [
  "futures",
  "heh-fx",
+ "heh-keyboard",
  "heh-protocol",
  "heh-sim",
 ]
@@ -545,6 +546,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "heh-keyboard"
+version = "0.1.0"
+dependencies = [
+ "heh-core",
+ "heh-fx",
+ "heh-protocol",
+ "libm",
+ "serde_json",
+]
+
+[[package]]
 name = "heh-protocol"
 version = "0.1.0"
 
@@ -553,7 +565,7 @@ name = "heh-sim"
 version = "0.1.0"
 dependencies = [
  "heh-core",
- "heh-fx",
+ "heh-keyboard",
  "heh-protocol",
  "serde_json",
 ]

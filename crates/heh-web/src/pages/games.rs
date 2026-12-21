@@ -451,10 +451,10 @@ mod tests {
     use super::*;
 
     fn board() -> Board {
-        Board { shapes: heh_sim::heh87::shapes(), ..Default::default() }
+        Board { shapes: heh_sim::heh87::SHAPES.to_vec(), ..Default::default() }
     }
     fn letters() -> Grid {
-        Grid::letters(&board(), &[0; 8], &heh_sim::heh87::keymap(1)[0]).unwrap()
+        Grid::letters(&board(), &[0; 8], &heh_sim::heh87::KEYMAP[0].map(|c| c.0)).unwrap()
     }
 
     #[test]

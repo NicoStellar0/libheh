@@ -16,6 +16,11 @@ impl Trigger {
         self.pressed
     }
 
+    /// Pressed, or rapid trigger is following the key.
+    pub fn busy(&self) -> bool {
+        self.pressed || self.tracking
+    }
+
     pub fn update(&mut self, z: u16, act: &Actuation) -> bool {
         let point = act.point_um.max(1);
         let reset = point.saturating_sub(HYSTERESIS_UM);

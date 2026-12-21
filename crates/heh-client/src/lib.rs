@@ -47,6 +47,8 @@ type Result<T> = std::result::Result<T, Error>;
 pub trait Transport {
     /// Send a request and wait for the reply carrying the same sequence number.
     async fn transact(&self, request: &Packet) -> Result<Packet>;
+    /// Wait about 20 ms.
+    async fn pause(&self);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +129,9 @@ fn decode<T: Wire>(bytes: &[u8]) -> Option<Vec<T>> {
 }
 
 const ATTEMPTS: usize = 3;
+/// How often to ask again while the keyboard is busy with its flash. Together
+/// with the pauses this is about ten seconds, far more than any chip needs.
+const PATIENCE: usize = 500;
 
 pub struct Client<T> {
     transport: T,
@@ -153,7 +158,8 @@ impl<T: Transport> Client<T> {
     async fn call(&self, command: Command, payload: &[u8]) -> Result<Packet> {
         let mut seq = self.seq.lock().await;
         let mut last = Error::Timeout;
-        for _ in 0..ATTEMPTS {
+        let (mut attempts, mut waits) = (0, 0);
+        while attempts < ATTEMPTS && waits < PATIENCE {
             *seq = seq.wrapping_add(1);
             let request = Packet::request(command, *seq, payload);
             match self.transport.transact(&request).await {
@@ -162,13 +168,20 @@ impl<T: Transport> Client<T> {
                         self.dirty.set(reply.dirty());
                         return Ok(reply);
                     }
-                    Ok(s @ (Status::BadCrc | Status::Busy)) => last = Error::Refused(command, s),
+                    Ok(Status::Busy) => {
+                        last = Error::Refused(command, Status::Busy);
+                        waits += 1;
+                        self.transport.pause().await;
+                        continue;
+                    }
+                    Ok(Status::BadCrc) => last = Error::Refused(command, Status::BadCrc),
                     Ok(Status::Ok) | Err(_) => last = Error::BadReply(command),
                     Ok(s) => return Err(Error::Refused(command, s)),
                 },
                 Err(Error::Timeout) => last = Error::Timeout,
                 Err(e) => return Err(e),
             }
+            attempts += 1;
         }
         Err(last)
     }

@@ -66,6 +66,7 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="1234", TAG+="uaccess"
 | `crates/heh-protocol` | Packets, records and the firmware's dispatcher | keyboard and browser |
 | `crates/heh-core` | Sensor signal to key press to keycode | keyboard and demo |
 | `crates/heh-fx` | Lighting language and effects | keyboard and browser |
+| `crates/heh-keyboard` | The three above as one complete keyboard, without drivers | keyboard and demo |
 | `crates/heh-sim` | Simulated HEH87 | demo and tests |
 | `crates/heh-client` | Host side of the protocol | browser |
 | `crates/heh-web` | The page | browser |

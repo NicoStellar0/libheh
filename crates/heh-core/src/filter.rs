@@ -24,11 +24,17 @@ impl Filter {
             self.state = x;
             return sample;
         }
-        let delta = x as i64 - self.state as i64;
-        let six_sigma = (noise_x10.max(10) as u64 * 6 / 10) << 8;
-        let ratio = (delta.unsigned_abs() * 256 / six_sigma).min(256) as u32;
-        let weight = (ratio * ratio / 256).max(base).min(256);
-        self.state = (self.state as i64 + delta * weight as i64 / 256) as u32;
+        // Magnitudes instead of signed 64-bit maths: this runs for every key in
+        // every scan, and nothing below exceeds 32 bits.
+        let away = x.abs_diff(self.state);
+        let six_sigma = (noise_x10.max(10) as u32 * 6 / 10) << 8;
+        if away >= six_sigma {
+            self.state = x;
+            return sample;
+        }
+        let ratio = away * 256 / six_sigma;
+        let step = away * (ratio * ratio / 256).max(base) / 256;
+        self.state = if x > self.state { self.state + step } else { self.state - step };
         ((self.state + 128) >> 8).min(65535) as u16
     }
 }

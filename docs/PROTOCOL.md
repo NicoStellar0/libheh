@@ -40,7 +40,8 @@ each with a new sequence number. A request may therefore arrive twice, and runni
 twice must be harmless.
 
 Status: 0 ok, 1 unknown command, 2 bad length, 3 bad CRC, 4 out of range, 5 unsupported,
-6 invalid value, 7 busy, 8 flash error. The page repeats a request after 3 and 7. Reply
+6 invalid value, 7 busy, 8 flash error. The page repeats a request after 3, and
+after 7 once every 20 ms for up to ten seconds, which leaves time to write flash. Reply
 with a status even to packets you cannot read.
 
 ## Commands

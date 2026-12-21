@@ -2,7 +2,7 @@
 //! runs on any MCU. The browser demo runs this same code.
 //!
 //! ```text
-//! sample -> Filter -> normalise(calibration) -> Curve -> dead zones -> trigger -> Socd -> Output
+//! sample -> Filter -> normalise(calibration) -> Curve -> dead zones -> trigger -> Socd -> Group -> Output
 //! ```
 #![no_std]
 #![forbid(unsafe_code)]
@@ -64,6 +64,19 @@ impl KeyEngine {
         self.trigger.pressed()
     }
 
+    /// Cheap check for the many keys that nobody touches. If it says yes, the
+    /// sample changes nothing and [`Self::update`] can wait; call that at least
+    /// every few milliseconds all the same, so that noise and heat are followed.
+    /// `quiet` comes from [`quiet_counts`].
+    pub fn resting(&mut self, sample: u16, cal: &Calibration, quiet: u16) -> bool {
+        let rest = (cal.rest as i32 + (self.drift >> DRIFT_SHIFT)).clamp(0, 65535) as u16;
+        let still = !self.trigger.busy() && sample.abs_diff(rest) < quiet;
+        if still {
+            self.travel = 0;
+        }
+        still
+    }
+
     /// Feed one sample (left-aligned to 16 bits). Returns whether the key is pressed.
     pub fn update(&mut self, sample: u16, cal: &Calibration, curve: &Curve, act: &Actuation, set: &Settings) -> bool {
         let value = self.filter.update(sample, set.filter, cal.noise_x10);
@@ -123,6 +136,26 @@ impl KeyEngine {
             bottom.saturating_add(deeper)
         }
     }
+}
+
+/// How far from its rest value a sample may be before the key counts as moved:
+/// the upper dead zone in counts, or the noise if that is more. 0 = always
+/// update. Work it out again when one of the arguments changes.
+pub fn quiet_counts(cal: &Calibration, curve: &Curve, set: &Settings) -> u16 {
+    let span = cal.span();
+    if !cal.rest_ok || span < MIN_SPAN {
+        return 0;
+    }
+    let (mut inside, mut hint) = (0u16, 0);
+    for bit in (0..16).rev() {
+        let next = inside | 1 << bit;
+        if travel_um(curve, next, &mut hint) <= set.top_deadzone_um {
+            inside = next;
+        }
+    }
+    let zone = (inside as u32 * span as u32 / 65535) as u16;
+    let noise = (cal.noise_x10 as u32 * 3 / 10).min(span as u32 / 64) as u16;
+    zone.max(noise)
 }
 
 /// Smallest usable signal swing, about 1.5 % of full scale.

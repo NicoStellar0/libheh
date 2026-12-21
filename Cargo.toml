@@ -11,7 +11,8 @@ repository = "https://github.com/NicoStellar0/HEH87"
 [workspace.dependencies]
 heh-protocol = { path = "crates/heh-protocol" }
 heh-core = { path = "crates/heh-core" }
-heh-fx = { path = "crates/heh-fx" }
+heh-fx = { path = "crates/heh-fx", default-features = false }
+heh-keyboard = { path = "crates/heh-keyboard" }
 heh-sim = { path = "crates/heh-sim" }
 heh-client = { path = "crates/heh-client" }
 

@@ -1,6 +1,6 @@
 # Add it to your firmware
 
-Three crates run on the keyboard. They are `no_std`, need no allocator and no operating
+Four crates run on the keyboard. They are `no_std`, need no allocator and no operating
 system, and know nothing about your controller:
 
 | Crate | Job |
@@ -8,6 +8,12 @@ system, and know nothing about your controller:
 | `heh-protocol` | Answers the page |
 | `heh-core` | Turns samples into key presses, and those into keycodes |
 | `heh-fx` | Runs light effects. Turn off its default features |
+| `heh-keyboard` | All of the above as one finished keyboard: settings, calibration, reports, lights, flash, updates |
+
+**Building a new keyboard?** Use `heh-keyboard`. It needs samples and time, and hands back reports
+and colours; you write the drivers. It takes about 60 KB of RAM and settings live in a serial flash
+chip. **Adding the page to firmware you already have**, or short of RAM? Take the smaller crates and
+follow the steps below, with `heh-keyboard` as the worked example.
 
 CI builds them for Cortex-M0+ (RP2040), M4F and M7 (STM32, AT32, GD32), M33 (RP2350) and
 RISC-V. You write the drivers for ADC, multiplexers, flash, USB and LEDs. Firmware in C can
@@ -26,7 +32,7 @@ heh-fx = { git = "https://github.com/NicoStellar0/HEH87", default-features = fal
 
 Add a HID interface with `REPORT_DESCRIPTOR`, separate from the keyboard interface, and
 implement `Device` for your keyboard state. The complete example is
-[`VirtualBoard`](../crates/heh-sim/src/sim.rs), the board behind the demo.
+[`Keyboard`](../crates/heh-keyboard/src/keyboard.rs), which the HEH87 and the demo share.
 
 ```rust
 use heh_protocol::{handle, Action, Device, PACKET};
@@ -192,8 +198,8 @@ fn type_out<const N: usize>(
 
 ## 4. Calibrate
 
-[PROTOCOL.md](PROTOCOL.md#calibration) describes the steps, and `calibrate` in
-[`sim.rs`](../crates/heh-sim/src/sim.rs) is an example. Go back to normal on your own if the page
+[PROTOCOL.md](PROTOCOL.md#calibration) describes the steps, and
+[`calibrate.rs`](../crates/heh-keyboard/src/calibrate.rs) is an example. Go back to normal on your own if the page
 goes silent, or the keyboard stays mute.
 
 ## 5. Light
@@ -231,7 +237,7 @@ fn draw(code: &[u8], frame: &Frame, leds: &[Led], brightness: u8, out: &mut [u8]
 ## 6. Describe the board
 
 Encode a `Descriptor` with your keys, LEDs and layouts once and keep it in flash.
-[`heh87.rs`](../crates/heh-sim/src/heh87.rs) shows a board with six layout options.
+[`heh87.rs`](../crates/heh-keyboard/src/heh87.rs) shows a board with six layout options.
 
 ## 7. Take updates
 

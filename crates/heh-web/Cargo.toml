@@ -9,7 +9,7 @@ repository.workspace = true
 [dependencies]
 heh-protocol.workspace = true
 heh-core.workspace = true
-heh-fx.workspace = true
+heh-fx = { workspace = true, features = ["compiler"] }
 heh-sim.workspace = true
 heh-client.workspace = true
 leptos = { version = "0.8", features = ["csr"] }

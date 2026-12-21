@@ -9,7 +9,7 @@ description = "A simulated HEH87 that speaks the real protocol"
 [dependencies]
 heh-protocol.workspace = true
 heh-core.workspace = true
-heh-fx = { workspace = true }
+heh-keyboard.workspace = true
 
 [dev-dependencies]
 serde_json = "1"

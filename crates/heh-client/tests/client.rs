@@ -1,7 +1,8 @@
 use futures::executor::block_on;
 use heh_client::*;
+use heh_keyboard::storage::{self, Fault, Flash};
 use heh_protocol::*;
-use heh_sim::VirtualBoard;
+use heh_sim::{heh87, VirtualBoard};
 use std::cell::{Cell, RefCell};
 
 /// Loopback that can lose or corrupt packets in both directions.
@@ -26,6 +27,8 @@ impl Transport for Loop {
         }
         Ok(reply)
     }
+
+    async fn pause(&self) {}
 }
 
 fn client(fail_every: u32) -> Client<Loop> {
@@ -165,4 +168,118 @@ fn firmware_is_installed_over_a_bad_cable() {
         assert_eq!(c.install(&other, &image, |_| ()).await, Err(Error::Refused(Command::UpdateBegin, Status::Invalid)));
         assert_eq!(c.hello().await.unwrap().firmware, [0, 9, 0]);
     });
+}
+
+/// A real keyboard: the flash works in the background, and the page has to wait.
+struct Slow {
+    keyboard: RefCell<heh_keyboard::Keyboard<{ heh87::KEYS }, { heh87::GLOW }>>,
+    flash: RefCell<Vec<u8>>,
+    pauses: Cell<u32>,
+}
+
+struct Chip<'a>(&'a RefCell<Vec<u8>>);
+
+impl Flash for Chip<'_> {
+    fn read(&mut self, at: u32, out: &mut [u8]) -> Result<(), Fault> {
+        out.copy_from_slice(&self.0.borrow()[at as usize..][..out.len()]);
+        Ok(())
+    }
+    fn erase(&mut self, at: u32) -> Result<(), Fault> {
+        self.0.borrow_mut()[at as usize..][..storage::SECTOR as usize].fill(0xFF);
+        Ok(())
+    }
+    fn program(&mut self, at: u32, data: &[u8]) -> Result<(), Fault> {
+        self.0.borrow_mut()[at as usize..].iter_mut().zip(data).for_each(|(old, new)| *old &= new);
+        Ok(())
+    }
+}
+
+impl Transport for Slow {
+    async fn transact(&self, request: &Packet) -> Result<Packet, Error> {
+        Ok(handle(&mut *self.keyboard.borrow_mut(), &request.0).packet)
+    }
+    async fn pause(&self) {
+        self.pauses.set(self.pauses.get() + 1);
+        // One piece of work per pause, as if the chip were slow.
+        storage::work(&mut Chip(&self.flash), &self.keyboard);
+    }
+}
+
+#[test]
+fn the_page_waits_for_the_flash() {
+    let board = heh87::board(Mcu::Stm32F7, [1, 0, 0], 8, heh_keyboard::install::IMAGE_ROOM);
+    let mut keyboard = heh_keyboard::Keyboard::new(board);
+    keyboard.start();
+    let c = Client::new(Slow {
+        keyboard: keyboard.into(),
+        flash: vec![0xFF; storage::USED as usize].into(),
+        pauses: 0.into(),
+    });
+    block_on(async {
+        c.set_keycode(0, 0, 16, 5).await.unwrap();
+        assert!(c.dirty());
+        c.save().await.unwrap();
+        assert!(!c.dirty());
+        assert_eq!(c.transport().pauses.get(), 1);
+
+        let image: Vec<u8> = (0..20_000u32).map(|i| (i * 7 / 8) as u8).collect();
+        let header = ImageHeader {
+            board: Name::new("HEH87"),
+            version: [2, 0, 0],
+            len: image.len() as u32,
+            crc: update::crc32(&image),
+        };
+        c.install(&header, &image, |_| {}).await.unwrap();
+        assert!(c.transport().pauses.get() > 20);
+        let flash = c.transport().flash.borrow();
+        assert_eq!(flash[heh_keyboard::install::IMAGE as usize..][..image.len()], image);
+    });
+}
+
+/// The preview must not promise anything that the keyboard draws differently.
+#[test]
+fn keyboard_and_preview_draw_the_same() {
+    let board = heh87::board(Mcu::Stm32F7, [1, 0, 0], 1, 1);
+    let mut keyboard = heh_keyboard::Keyboard::new(board);
+    let rest = Calibration { rest: 30000, bottom: 60000, noise_x10: 50, curve: 0, rest_ok: true, bottom_ok: true };
+    let mut record = [0; Calibration::SIZE];
+    rest.write(&mut Writer::new(&mut record));
+    for k in 0..heh87::KEYS {
+        keyboard.write_blob(Blob::Calibration, 0, k * record.len(), &record).unwrap();
+    }
+    keyboard.start();
+    let c = client(0);
+    let shown = block_on(async { c.board(&c.capabilities().await.unwrap()).await.unwrap() });
+    let mut raw = [30000; heh87::KEYS];
+    for effect in 0..heh_fx::BUILTIN.len() as u8 {
+        let light = Lighting { effect, brightness: 255, ..Default::default() };
+        keyboard.set_lighting(Zone::PerKey, light).unwrap();
+        keyboard.set_lighting(Zone::Underglow, light).unwrap();
+        let mut lights = heh_keyboard::Lights::new(board);
+        let mut view = heh_keyboard::View::default();
+        let (mut presses, mut per_key, mut glow) = (Presses::default(), Renderer::default(), Renderer::default());
+        let (mut keys, mut under) = ([[0; 3]; heh87::KEYS], [[0; 3]; heh87::GLOW]);
+        for picture in 0..40u16 {
+            for k in [16, 40, 71] {
+                raw[k] = if (picture + k as u16) % 12 < 5 { 52000 } else { 30000 };
+            }
+            (0..16).for_each(|_| keyboard.frame(&raw, |_| {}));
+            keyboard.look(&mut view);
+            lights.draw(0.016, &view, &mut keys, &mut under);
+            let state: Vec<_> = (0..heh87::KEYS as u8).map(|k| keyboard.analog(k).unwrap()).collect();
+            presses.update(0.016, &state, |k| shown.position(&[0; 8], k));
+            let draw = |r: &mut Renderer, zone| {
+                r.render(0.016, zone, &light, &[], &shown, &[0; 8], &state, &|_| 4000, &presses, u32::MAX)
+            };
+            for (want, got) in
+                [(draw(&mut per_key, Zone::PerKey), &keys[..]), (draw(&mut glow, Zone::Underglow), &under)]
+            {
+                for (i, (a, b)) in want.iter().zip(got).enumerate() {
+                    // Depth has 256 steps on the keyboard, which can show in reactive effects.
+                    let near = a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 3);
+                    assert!(near, "effect {effect}, picture {picture}, LED {i}: {a:?} {b:?}");
+                }
+            }
+        }
+    }
 }

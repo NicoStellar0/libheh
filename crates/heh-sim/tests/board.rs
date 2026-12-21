@@ -7,7 +7,7 @@ use heh_sim::*;
 fn geometry_matches_the_pcb() {
     let text = include_str!("../../../../02_LAYOUT_COORDS.json");
     let json: serde_json::Value = serde_json::from_str(text).unwrap();
-    let shapes = heh87::shapes();
+    let shapes = heh87::SHAPES;
     for k in json["keys"].as_array().unwrap() {
         let (id, name) = (k["id"].as_u64().unwrap(), k["name"].as_str().unwrap());
         let mut own = shapes.iter().filter(|s| s.key as u64 + 1 == id).peekable();
@@ -24,7 +24,7 @@ fn geometry_matches_the_pcb() {
 
 #[test]
 fn no_caps_overlap_in_any_layout() {
-    let shapes = heh87::shapes();
+    let shapes = heh87::SHAPES;
     for bits in 0..64u8 {
         let layout: Vec<u8> = (0..6).map(|g| bits >> g & 1).collect();
         let on: Vec<_> = shapes.iter().filter(|s| s.visible(&layout)).collect();
@@ -144,7 +144,7 @@ fn hostile_reports_never_panic() {
 #[test]
 fn positions_outside_the_layout_never_type() {
     let mut b = VirtualBoard::new();
-    let shapes = heh_sim::heh87::shapes();
+    let shapes = heh87::SHAPES;
     let hidden = shapes.iter().find(|s| !shapes.iter().any(|o| o.key == s.key && o.visible(&b.layout()))).unwrap().key;
     b.press(hidden, 1.0);
     b.press(16, 1.0);
