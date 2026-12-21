@@ -14,7 +14,7 @@ pub mod packet;
 pub mod types;
 pub mod wire;
 
-pub use device::{handle, Device, Reply};
+pub use device::{handle, Action, Device, Reply};
 pub use packet::*;
 pub use types::*;
 pub use wire::{Reader, Wire, Writer};

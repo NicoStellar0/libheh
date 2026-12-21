@@ -5,3 +5,8 @@ pub mod heh87;
 mod sim;
 
 pub use sim::{VirtualBoard, SIM_MAGNET};
+
+/// Compiles the examples in the firmware guide.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/FIRMWARE.md")]
+struct FirmwareGuide;

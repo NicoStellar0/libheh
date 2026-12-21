@@ -168,7 +168,7 @@ const tests = {
     await p.click('text="Play"');
     await p.waitForSelector('.status:text("mines, 0 flags")');
     await p.keyboard.press('Shift+KeyQ');
-    await p.waitForSelector('.status:text("mines, 1 flags")');
+    await p.waitForSelector('.status:text("mines, 1 flag")');
     await p.keyboard.press('KeyG');
     await p.waitForTimeout(300);
     await shot(p, 'mines');

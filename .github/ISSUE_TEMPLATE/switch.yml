@@ -1,0 +1,27 @@
+name: Switch request
+description: Ask for a magnetic switch to be added to the web driver
+title: "Switch request: "
+labels: [switch]
+body:
+  - type: input
+    id: name
+    attributes:
+      label: Maker and name
+      placeholder: Gateron Magnetic Jade
+    validations:
+      required: true
+  - type: input
+    id: travel
+    attributes:
+      label: Total travel in mm
+      placeholder: "3.5"
+  - type: input
+    id: source
+    attributes:
+      label: Link to its specifications
+      description: Ideally with the magnetic flux at rest and at the bottom.
+  - type: textarea
+    id: measured
+    attributes:
+      label: Measurements, if you have the switch
+      description: The Calibration page fills these in when you use "My switch is not listed".

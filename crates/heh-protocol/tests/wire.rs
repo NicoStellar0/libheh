@@ -71,3 +71,15 @@ fn commands_have_unique_ids() {
     ids.dedup();
     assert_eq!(ids.len(), Command::ALL.len());
 }
+
+/// The values printed in docs/PROTOCOL.md, for implementations in other languages.
+#[test]
+fn documented_test_vectors() {
+    let hello = Packet::request(Command::Hello, 42, &[]).0;
+    assert_eq!((&hello[..4], hello[63]), (&[1, 0x2A, 0, 0][..], 0x93));
+    assert_eq!((crc8(b"123456789"), crc16(b"123456789")), (0xF4, 0x29B1));
+    let sizes = [Hello::SIZE, Capabilities::SIZE, Settings::SIZE, Actuation::SIZE, AdvancedKey::SIZE];
+    assert_eq!(sizes, [10, 24, 12, 8, 24]);
+    let sizes = [MacroStep::SIZE, Calibration::SIZE, Curve::SIZE, Analog::SIZE, Lighting::SIZE, KeyShape::SIZE];
+    assert_eq!(sizes, [4, 8, 134, 4, 10, 11]);
+}

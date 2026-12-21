@@ -1,0 +1,158 @@
+# Add it to your firmware
+
+Three crates run on the keyboard. They are `no_std`, need no allocator and no operating
+system, and know nothing about your controller:
+
+| Crate | Job |
+| --- | --- |
+| `heh-protocol` | Answers the page |
+| `heh-core` | Turns samples into key presses |
+| `heh-fx` | Runs light effects. Turn off its default features |
+
+CI builds them for Cortex-M0+ (RP2040), M4F and M7 (STM32, AT32, GD32), M33 (RP2350) and
+RISC-V. You write the drivers for ADC, multiplexers, flash, USB and LEDs. Firmware in C can
+implement [PROTOCOL.md](PROTOCOL.md) instead.
+
+None of this has run on a physical keyboard yet. Reports are welcome.
+
+```toml
+[dependencies]
+heh-protocol = { git = "https://github.com/NicoStellar0/HEH87" }
+heh-core = { git = "https://github.com/NicoStellar0/HEH87" }
+heh-fx = { git = "https://github.com/NicoStellar0/HEH87", default-features = false }
+```
+
+## 1. Answer the page
+
+Add a HID interface with `REPORT_DESCRIPTOR`, separate from the keyboard interface, and
+implement `Device` for your keyboard state. The complete example is
+[`VirtualBoard`](../crates/heh-sim/src/sim.rs), the board behind the demo.
+
+```rust
+use heh_protocol::{handle, Action, Device, PACKET};
+
+/// Call this for every report on the configuration interface.
+fn on_report(keyboard: &mut impl Device, report: &[u8; PACKET], send: impl FnOnce(&[u8; PACKET])) {
+    let reply = handle(keyboard, report);
+    send(&reply.packet.0);
+    match reply.action {
+        Action::None => {}
+        Action::Reboot => { /* wait until the reply is out, then reset */ }
+        Action::Bootloader => { /* the same, into the bootloader */ }
+    }
+}
+```
+
+`handle` checks the packet and never panics. Your part:
+
+- Check every index and offset, they come straight from USB.
+- Setters change RAM. Only `save` writes flash.
+- Announce in `capabilities` only what works. The page hides the rest, so you can start
+  with actuation alone and add features later.
+- Answer below the priority of the scan.
+
+## 2. Scan
+
+Per key, on every scan:
+
+```rust
+use heh_core::{KeyEngine, Socd};
+use heh_protocol::{Actuation, AdvancedKey, AdvancedKind, Calibration, Curve, Settings};
+
+const ADC_BITS: u32 = 12;
+
+struct Keys<const N: usize, const SLOTS: usize> {
+    engines: [KeyEngine; N],
+    socd: [Socd; SLOTS],
+}
+
+impl<const N: usize, const SLOTS: usize> Keys<N, SLOTS> {
+    fn scan(
+        &mut self,
+        adc: &[u16; N],
+        mounted: &[bool; N],
+        calibration: &[Calibration; N],
+        curves: &[Curve],
+        actuation: &[Actuation; N],
+        advanced: &[AdvancedKey; SLOTS],
+        settings: &Settings,
+    ) -> [bool; N] {
+        let mut pressed = [false; N];
+        for k in 0..N {
+            // Samples are left-aligned, whatever the converter.
+            let sample = adc[k] << (16 - ADC_BITS);
+            let curve = &curves[calibration[k].curve as usize];
+            pressed[k] = self.engines[k].update(sample, &calibration[k], curve, &actuation[k], settings);
+        }
+        for (slot, state) in advanced.iter().zip(&mut self.socd) {
+            if let AdvancedKind::Socd { partner, mode, both_um } = slot.kind {
+                let pair = [slot.key as usize, partner as usize];
+                let held = pair.map(|k| self.engines[k].pressed());
+                let depth = pair.map(|k| self.engines[k].travel_um());
+                let out = state.update(held, depth, mode, both_um);
+                (pressed[pair[0]], pressed[pair[1]]) = (out[0], out[1]);
+            }
+        }
+        // Positions without a switch in the chosen layout never type.
+        core::array::from_fn(|k| pressed[k] && mounted[k])
+    }
+}
+```
+
+What it does to a sample: smooth it while the key is still, place it between rest and bottom,
+look up the depth on the switch's curve, apply the dead zones, then the actuation point or rapid
+trigger. It also follows slow temperature drift and learns a deeper bottom, both in RAM.
+
+For steady values:
+
+- Let a multiplexer settle before you sample. A sample taken too early contains the last key.
+- If there is time, average several samples after shifting them left. That adds real precision.
+- Scan at least as often as you report: 8 kHz polling needs 8000 scans of the whole board per second.
+- Size sensor and magnet so that the bottom stays clear of the converter's limits. The
+  calibration page reports clipped keys, but cannot repair them.
+
+These crates end at "this key is pressed". Layers, tap or hold, dynamic keystrokes, toggles,
+macros and the USB keyboard reports are yours; the records in `heh_protocol::types` say how each
+should behave.
+
+## 3. Calibrate
+
+[PROTOCOL.md](PROTOCOL.md#calibration) describes the steps, and `calibrate` in
+[`sim.rs`](../crates/heh-sim/src/sim.rs) is an example. Go back to normal on your own if the page
+goes silent, or the keyboard stays mute.
+
+## 4. Light
+
+Effects are stored as source text, and the keyboard runs bytecode. Generate the built-in ones on
+your computer:
+
+```bash
+cargo run -q -p heh-fx --example bytecode > effects.rs
+```
+
+Then, per frame:
+
+```rust
+use heh_fx::{limit_current, to_rgb8, Frame, Led, Program};
+
+fn draw(code: &[u8], frame: &Frame, leds: &[Led], brightness: u8, out: &mut [u8]) {
+    // Also reject uploads that do not load, in `commit_fx`.
+    let Ok(program) = Program::load(code) else { return };
+    for (led, rgb) in leds.iter().zip(out.chunks_exact_mut(3)) {
+        rgb.copy_from_slice(&to_rgb8(program.eval(frame, led), brightness));
+    }
+    // 12 mA per colour at full brightness, 1 A for all LEDs together.
+    limit_current(out, 12, 1000);
+}
+```
+
+- **Keep `limit_current`.** The 117 LEDs of an HEH87 would draw about 4.2 A on full white, more than
+  USB and the board's 1.5 A fuse allow. Set the budget below what your board can take.
+- Effects use `f32`. Without a floating-point unit (RP2040) they are slow: measure, lower the frame
+  rate, and run them on the second core.
+- Advance `Frame::t` by `dt * speed_scale(speed)`, so that the speed slider never causes a jump.
+
+## 5. Describe the board
+
+Encode a `Descriptor` with your keys, LEDs and layouts once and keep it in flash.
+[`heh87.rs`](../crates/heh-sim/src/heh87.rs) shows a board with six layout options.

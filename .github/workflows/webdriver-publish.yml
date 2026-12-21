@@ -1,0 +1,28 @@
+# Publishes the page on GitHub Pages. Started by hand, after choosing
+# "GitHub Actions" as the source under Settings > Pages.
+name: Publish web driver
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown && rustup default stable
+      - run: curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz | sudo tar -xz -C /usr/local/bin
+      - run: trunk build --release
+        working-directory: webdriver/crates/heh-web
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: webdriver/crates/heh-web/dist
+      - id: deploy
+        uses: actions/deploy-pages@v4

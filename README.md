@@ -1,0 +1,78 @@
+# HEH web driver
+
+A browser configurator for Hall-effect keyboards, written in Rust. It connects
+over WebHID, so there is nothing to install. Any keyboard can use it: the
+firmware describes the board, and the page shows what is there and nothing else.
+
+The first board is the [HEH87](../README.md) in this repository. Without a
+keyboard, open the demo: it runs the firmware libraries against a simulated HEH87.
+
+## What it does
+
+- Actuation point per key in 0.01 mm steps, rapid trigger with separate press and
+  release distances, continuous rapid trigger.
+- Guided calibration that finds weak, clipped and noisy sensors, and shows the
+  real precision of each key.
+- A [switch list](switches/switches.json) with a magnet curve per model.
+- Opposing keys (Snap Tap, Rappy Snappy and four other SOCD modes), dynamic
+  keystrokes, tap or hold, toggles, macros.
+- Remapping on every layer, by clicking or typing. Profiles, import, export.
+- 39 effects for per-key LEDs and underglow, [a small language](docs/EFFECTS.md)
+  for your own, and Snake and Minesweeper on the keys.
+- 1, 2, 4 and 8 kHz polling, n-key rollover, layouts: all as far as the firmware
+  offers them.
+
+## State of the project
+
+- The web app and the libraries work and are tested against the simulator. They
+  have **not been tried on a physical keyboard yet**.
+- There is no HEH87 firmware here yet, only the libraries it needs.
+- The demo stores layers, macros, dynamic keystrokes, tap or hold and toggles, but
+  does not play them out. Running them is up to the firmware.
+- Only the two Gateron KS-20 curves use published flux values. The other switches
+  use a typical curve until somebody measures them.
+
+WebHID exists in Chromium browsers (Chrome, Edge, Opera). In Firefox and Safari
+only the demo works.
+
+## Run it
+
+```bash
+rustup target add wasm32-unknown-unknown
+```
+```bash
+cargo install trunk --locked
+```
+```bash
+cd webdriver/crates/heh-web && trunk serve --open
+```
+
+Linux hides HID devices from the browser at first. To allow yours, put this in
+`/etc/udev/rules.d/70-heh.rules` with your keyboard's vendor id, then plug it in
+again:
+
+```
+KERNEL=="hidraw*", ATTRS{idVendor}=="1234", TAG+="uaccess"
+```
+
+## What is where
+
+| Folder | Content | Runs on |
+| --- | --- | --- |
+| `crates/heh-protocol` | Packets, records and the firmware's dispatcher | keyboard and browser |
+| `crates/heh-core` | Sensor signal to key press | keyboard and demo |
+| `crates/heh-fx` | Lighting language and effects | keyboard and browser |
+| `crates/heh-sim` | Simulated HEH87 | demo and tests |
+| `crates/heh-client` | Host side of the protocol | browser |
+| `crates/heh-web` | The page | browser |
+| `e2e` | Browser tests, with a fake USB keyboard | CI |
+
+- [Add it to your firmware](docs/FIRMWARE.md)
+- [Protocol](docs/PROTOCOL.md)
+- [Write a light effect](docs/EFFECTS.md)
+- [Contribute](CONTRIBUTING.md)
+
+## Licence
+
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you prefer. The bundled
+typeface Archivo is under the [SIL Open Font License](crates/heh-web/assets/archivo-OFL.txt).

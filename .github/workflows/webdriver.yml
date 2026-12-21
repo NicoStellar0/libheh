@@ -1,0 +1,53 @@
+name: Web driver
+
+on:
+  push:
+    paths: ["webdriver/**", ".github/workflows/webdriver.yml"]
+  pull_request:
+    paths: ["webdriver/**", ".github/workflows/webdriver.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: webdriver
+
+jobs:
+  libraries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -c rustfmt -c clippy && rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  controllers:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [thumbv6m-none-eabi, thumbv7em-none-eabihf, thumbv8m.main-none-eabihf, riscv32imac-unknown-none-elf]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -t ${{ matrix.target }} && rustup default stable
+      - run: cargo build --release --locked --target ${{ matrix.target }} -p heh-protocol -p heh-core -p heh-fx --no-default-features
+
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown && rustup default stable
+      - name: Install Trunk
+        run: curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz | sudo tar -xz -C /usr/local/bin
+      - run: trunk build --release
+        working-directory: webdriver/crates/heh-web
+      - run: cargo build --locked -p heh-sim --example pipe
+      - name: Install the browser
+        run: npm install --no-save --prefix e2e playwright@1 && npx --prefix e2e playwright install --with-deps chromium
+      - run: node e2e/check.js crates/heh-web/dist e2e/shots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screenshots
+          path: webdriver/e2e/shots

@@ -276,6 +276,9 @@ th { text-align: left; font-weight: 560; }
   nav [aria-current="page"] { border-bottom-color: var(--ink); }
   main { padding: 1rem 1rem 5rem; }
   .split { grid-template-columns: minmax(0, 1fr); }
+  .list[role="tablist"] { flex-flow: row wrap; }
+  .bar .end { flex-wrap: wrap; }
+  .bar button { white-space: nowrap; }
   .offers dl { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
   .offers dd { margin-bottom: 0.9rem; }
   /* Below this width a key would be too small to hit, so the board scrolls. */

@@ -333,7 +333,8 @@ pub fn Games() -> impl IntoView {
                         (Some(End::Won), _) => "You won. Press Enter for another round.".to_string(),
                         (None, Game::Snake(s)) => format!("Length {}", s.body.len()),
                         (None, Game::Mines(m)) => {
-                            format!("{} mines, {} flags", MINES, m.flag.iter().filter(|f| **f).count())
+                            let flags = m.flag.iter().filter(|f| **f).count();
+                            format!("{MINES} mines, {flags} {}", if flags == 1 { "flag" } else { "flags" })
                         }
                     },
                     None => String::new(),
