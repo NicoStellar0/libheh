@@ -1,0 +1,563 @@
+//! Application state and everything that talks to the keyboard.
+
+use crate::link::{self, Link, Usb};
+use gloo_timers::future::TimeoutFuture;
+use heh_client::{Board, Client, Error, Profile};
+use heh_protocol::*;
+use heh_sim::VirtualBoard;
+use leptos::prelude::*;
+use std::{cell::RefCell, future::Future, rc::Rc, sync::Arc};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::spawn_local;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Landing,
+    Keys,
+    Actuation,
+    Behaviour,
+    Macros,
+    Lighting,
+    Calibration,
+    Layout,
+    Settings,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum LinkState {
+    Off,
+    Connecting,
+    Demo,
+    Usb,
+}
+
+/// Facts about the connected keyboard that never change while it is connected.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Session {
+    pub hello: Hello,
+    pub caps: Capabilities,
+    pub board: Board,
+}
+
+impl Session {
+    pub fn has(&self, f: Features) -> bool {
+        self.caps.features.has(f)
+    }
+    pub fn zones(&self) -> Vec<Zone> {
+        [(Zone::PerKey, self.caps.per_key_leds), (Zone::Underglow, self.caps.underglow_leds)]
+            .into_iter()
+            .filter(|(_, n)| *n > 0)
+            .map(|(z, _)| z)
+            .collect()
+    }
+    pub fn offers(&self, page: Page) -> bool {
+        match page {
+            Page::Lighting => !self.zones().is_empty(),
+            Page::Layout => !self.board.groups.is_empty(),
+            Page::Macros => self.caps.macros > 0 && self.has(Features::MACROS),
+            Page::Behaviour => {
+                self.caps.advanced_slots > 0
+                    && [Features::SOCD, Features::DKS, Features::MOD_TAP, Features::TOGGLE].iter().any(|f| self.has(*f))
+            }
+            _ => true,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Toast {
+    pub error: bool,
+    pub text: String,
+}
+
+type Handle = Rc<Client<Link>>;
+
+#[derive(Clone, Copy)]
+pub struct App {
+    client: StoredValue<Option<Handle>, LocalStorage>,
+    sim: StoredValue<Option<Rc<RefCell<VirtualBoard>>>, LocalStorage>,
+    /// Counts connections, so loops of an older one know when to stop.
+    generation: StoredValue<u32>,
+    pub link: RwSignal<LinkState>,
+    pub page: RwSignal<Page>,
+    pub session: RwSignal<Option<Arc<Session>>>,
+    pub settings: RwSignal<Settings>,
+    pub lighting: RwSignal<[Lighting; 2]>,
+    pub layout: RwSignal<Vec<u8>>,
+    pub profile: RwSignal<Profile>,
+    pub calibration: RwSignal<Vec<Calibration>>,
+    pub curves: RwSignal<Vec<Curve>>,
+    pub fx: RwSignal<Vec<Vec<u8>>>,
+    pub analog: RwSignal<Vec<Analog>>,
+    pub dirty: RwSignal<bool>,
+    pub toast: RwSignal<Option<Toast>>,
+    pub busy: RwSignal<bool>,
+    /// Selected key positions, sorted.
+    pub selection: RwSignal<Vec<u8>>,
+    pub layer: RwSignal<u8>,
+    /// Program shown in the preview instead of the stored effect.
+    pub fx_preview: RwSignal<Option<(Zone, Vec<u8>)>>,
+    /// Frame of a running game. Replaces the preview.
+    pub game_frame: RwSignal<Option<Vec<[u8; 3]>>>,
+    /// Demo only: which LEDs the pretend board has (per key, underglow).
+    pub demo_leds: RwSignal<(bool, bool)>,
+}
+
+pub fn use_app() -> App {
+    expect_context()
+}
+
+impl App {
+    pub fn new() -> Self {
+        Self {
+            client: StoredValue::new_local(None),
+            sim: StoredValue::new_local(None),
+            generation: StoredValue::new(0),
+            link: RwSignal::new(LinkState::Off),
+            page: RwSignal::new(Page::Landing),
+            session: RwSignal::new(None),
+            settings: RwSignal::new(Settings::default()),
+            lighting: RwSignal::new([Lighting::default(); 2]),
+            layout: RwSignal::new(Vec::new()),
+            profile: RwSignal::new(Profile::default()),
+            calibration: RwSignal::new(Vec::new()),
+            curves: RwSignal::new(Vec::new()),
+            fx: RwSignal::new(Vec::new()),
+            analog: RwSignal::new(Vec::new()),
+            dirty: RwSignal::new(false),
+            toast: RwSignal::new(None),
+            busy: RwSignal::new(false),
+            selection: RwSignal::new(Vec::new()),
+            layer: RwSignal::new(0),
+            fx_preview: RwSignal::new(None),
+            game_frame: RwSignal::new(None),
+            demo_leds: RwSignal::new((true, true)),
+        }
+    }
+
+    // ---- small readers -------------------------------------------------
+
+    pub fn session(&self) -> Arc<Session> {
+        self.session.get().unwrap_or_else(|| Arc::new(empty_session()))
+    }
+    pub fn has(&self, f: Features) -> bool {
+        self.session().has(f)
+    }
+    pub fn active_profile(&self) -> u8 {
+        self.settings.with_untracked(|s| s.profile)
+    }
+    /// Full travel of the switch under a key.
+    pub fn travel(&self, key: usize) -> u16 {
+        let slot = self.calibration.with(|c| c.get(key).map_or(0, |c| c.curve as usize));
+        self.curves.with(|c| c.get(slot).map_or(4000, |c| c.travel_um))
+    }
+    pub fn max_travel(&self) -> u16 {
+        self.curves.with(|c| c.first().map_or(4000, |c| c.travel_um))
+    }
+
+    pub fn say(&self, text: impl Into<String>) {
+        self.show(Toast { error: false, text: text.into() });
+    }
+    pub fn fail(&self, text: impl Into<String>) {
+        self.show(Toast { error: true, text: text.into() });
+    }
+    fn show(&self, toast: Toast) {
+        let app = *self;
+        let time = if toast.error { 9000 } else { 2500 };
+        self.toast.set(Some(toast.clone()));
+        spawn_local(async move {
+            TimeoutFuture::new(time).await;
+            if app.toast.get_untracked().as_ref() == Some(&toast) {
+                app.toast.set(None);
+            }
+        });
+    }
+
+    // ---- connection ----------------------------------------------------
+
+    pub fn start_demo(&self, page: Page) {
+        let app = *self;
+        spawn_local(async move {
+            let board = Rc::new(RefCell::new(VirtualBoard::new()));
+            app.attach(Link::Sim(board.clone()), Some(board), LinkState::Demo, page).await;
+        });
+    }
+
+    /// Must be called from a click: browsers only show the picker then.
+    pub fn connect(&self) {
+        let app = *self;
+        spawn_local(async move {
+            match link::choose().await {
+                Ok(Some(device)) => app.open(device).await,
+                Ok(None) => {}
+                Err(e) => app.fail(e),
+            }
+        });
+    }
+
+    pub fn reconnect_remembered(&self) {
+        let app = *self;
+        spawn_local(async move {
+            if let Some(device) = link::remembered().await {
+                app.open(device).await;
+            }
+        });
+    }
+
+    async fn open(&self, device: web_sys::HidDevice) {
+        self.link.set(LinkState::Connecting);
+        // Free the device first in case it is the one already in use.
+        self.client.set_value(None);
+        match Usb::open(device).await {
+            Ok(usb) => self.attach(Link::Usb(usb), None, LinkState::Usb, Page::Keys).await,
+            Err(e) => {
+                self.fail(e);
+                self.disconnect();
+            }
+        }
+    }
+
+    async fn attach(&self, link: Link, sim: Option<Rc<RefCell<VirtualBoard>>>, state: LinkState, page: Page) {
+        let generation = self.generation.get_value() + 1;
+        self.generation.set_value(generation);
+        let client = Rc::new(Client::new(link));
+        self.game_frame.set(None);
+        self.fx_preview.set(None);
+        self.selection.set(Vec::new());
+        self.layer.set(0);
+        match self.load(&client).await {
+            Ok(()) if self.generation.get_value() == generation => {
+                self.client.set_value(Some(client.clone()));
+                self.sim.set_value(sim);
+                self.link.set(state);
+                self.page.set(page);
+                self.poll(client, generation);
+            }
+            Ok(()) => {}
+            Err(e) => {
+                self.fail(e.to_string());
+                self.disconnect();
+            }
+        }
+    }
+
+    async fn load(&self, c: &Client<Link>) -> Result<(), Error> {
+        let hello = c.hello().await?;
+        let caps = c.capabilities().await?;
+        let board = c.board(&caps).await?;
+        let settings = c.settings().await?;
+        let profile = c.profile(&caps, settings.profile).await?;
+        let mut lighting = [Lighting::default(); 2];
+        for (zone, leds) in [(Zone::PerKey, caps.per_key_leds), (Zone::Underglow, caps.underglow_leds)] {
+            if leds > 0 {
+                lighting[zone as usize] = c.lighting(zone).await?;
+            }
+        }
+        let mut fx = Vec::new();
+        for slot in 0..caps.fx_slots {
+            fx.push(c.fx(slot, caps.fx_max_len as usize).await?);
+        }
+        let calibration = c.calibration(&caps).await?;
+        let mut curves = Vec::new();
+        for slot in 0..caps.curves {
+            curves.push(c.curve(slot).await?);
+        }
+        let layout = c.layout().await?;
+        let analog = c.analog(caps.keys).await?;
+
+        self.settings.set(settings);
+        self.profile.set(profile);
+        self.lighting.set(lighting);
+        self.fx.set(fx);
+        self.calibration.set(calibration);
+        self.curves.set(curves);
+        self.layout.set(layout);
+        self.analog.set(analog);
+        self.dirty.set(c.dirty());
+        self.session.set(Some(Arc::new(Session { hello, caps, board })));
+        if matches!(c.transport(), Link::Sim(_)) {
+            self.set_demo_leds(self.demo_leds.get_untracked());
+        }
+        Ok(())
+    }
+
+    /// Back to the landing page, where the simulated board keeps running.
+    pub fn disconnect(&self) {
+        self.client.set_value(None);
+        self.link.set(LinkState::Off);
+        self.start_demo(Page::Landing);
+    }
+
+    /// Live key data for as long as this connection lasts.
+    fn poll(&self, client: Handle, generation: u32) {
+        let app = *self;
+        spawn_local(async move {
+            let mut last = now();
+            let mut failures = 0;
+            while app.generation.get_value() == generation {
+                if let Some(sim) = app.sim.get_value() {
+                    let ms = (now() - last) as u32;
+                    last += ms as f64;
+                    sim.borrow_mut().tick(ms);
+                }
+                let keys = app.session.with_untracked(|s| s.as_ref().map_or(0, |s| s.caps.keys));
+                match client.analog(keys).await {
+                    Ok(a) => {
+                        failures = 0;
+                        if app.generation.get_value() == generation && app.analog.with_untracked(|old| *old != a) {
+                            app.analog.set(a);
+                        }
+                    }
+                    Err(e) => {
+                        failures += 1;
+                        let gone = matches!(e, Error::Disconnected(_)) || failures > 3;
+                        if gone && app.generation.get_value() == generation {
+                            app.fail(e.to_string());
+                            app.disconnect();
+                            return;
+                        }
+                    }
+                }
+                TimeoutFuture::new(12).await;
+            }
+        });
+    }
+
+    // ---- requests ------------------------------------------------------
+
+    pub fn client(&self) -> Option<Handle> {
+        self.client.get_value()
+    }
+
+    /// Run a request in the background and report a failure to the user.
+    pub fn send<F, Fut>(&self, request: F)
+    where
+        F: FnOnce(Handle) -> Fut + 'static,
+        Fut: Future<Output = Result<(), Error>> + 'static,
+    {
+        let app = *self;
+        let Some(client) = self.client() else { return };
+        spawn_local(async move {
+            if let Err(e) = request(client.clone()).await {
+                app.fail(e.to_string());
+                // Show what the keyboard really holds, not what we hoped for.
+                let _ = app.load(&client).await;
+            }
+            app.dirty.set(client.dirty());
+        });
+    }
+
+    fn send_and_reload<F, Fut>(&self, done: &'static str, request: F)
+    where
+        F: FnOnce(Handle) -> Fut + 'static,
+        Fut: Future<Output = Result<(), Error>> + 'static,
+    {
+        let app = *self;
+        self.busy.set(true);
+        self.send(move |c| async move {
+            let result = match request(c.clone()).await {
+                Ok(()) => app.load(&c).await,
+                e => e,
+            };
+            app.busy.set(false);
+            if result.is_ok() {
+                app.say(done);
+            }
+            result
+        });
+    }
+
+    pub fn save(&self) {
+        let app = *self;
+        self.send(move |c| async move {
+            c.save().await?;
+            app.say("Saved to the keyboard");
+            Ok(())
+        });
+    }
+    pub fn discard(&self) {
+        self.send_and_reload("Changes discarded", |c| async move { c.revert().await });
+    }
+    pub fn factory_reset(&self) {
+        self.send_and_reload("Factory settings restored", |c| async move { c.factory_reset().await });
+    }
+    pub fn import(&self, profile: Profile) {
+        let p = self.active_profile();
+        self.send_and_reload("Profile imported", move |c| async move { c.write_profile(p, &profile).await });
+    }
+    pub fn select_profile(&self, profile: u8) {
+        let settings = Settings { profile, ..self.settings.get_untracked() };
+        self.send_and_reload("Profile switched", move |c| async move { c.set_settings(&settings).await });
+    }
+
+    pub fn edit_settings(&self, edit: impl FnOnce(&mut Settings)) {
+        self.settings.update(edit);
+        self.send_settings();
+    }
+    pub fn send_settings(&self) {
+        let s = self.settings.get_untracked();
+        self.send(move |c| async move { c.set_settings(&s).await });
+    }
+
+    pub fn set_keycode(&self, layer: u8, key: u8, code: u16) {
+        let p = self.active_profile();
+        self.profile.update(|p| {
+            if let Some(c) = p.keymap.get_mut(layer as usize).and_then(|l| l.get_mut(key as usize)) {
+                *c = code;
+            }
+        });
+        self.send(move |c| async move { c.set_keycode(p, layer, key, code).await });
+    }
+
+    /// Change the selected keys on screen. `send_actuation` makes it real.
+    pub fn edit_actuation(&self, edit: impl Fn(&mut Actuation)) {
+        self.selection.with_untracked(|keys| {
+            self.profile.update(|p| {
+                for k in keys {
+                    if let Some(a) = p.actuation.get_mut(*k as usize) {
+                        edit(a);
+                    }
+                }
+            })
+        });
+    }
+    pub fn send_actuation(&self) {
+        let (p, keys) = (self.active_profile(), self.selection.get_untracked());
+        let table = self.profile.with_untracked(|p| p.actuation.clone());
+        self.send(move |c| async move { c.set_actuation(p, &table, &keys).await });
+    }
+
+    pub fn set_advanced(&self, slot: u8, value: AdvancedKey) {
+        let p = self.active_profile();
+        self.profile.update(|p| p.advanced[slot as usize] = value);
+        self.send(move |c| async move { c.set_advanced(p, slot, value).await });
+    }
+
+    pub fn set_macro(&self, n: u8, mut steps: Vec<MacroStep>) {
+        steps.retain(|s| *s != MacroStep::End);
+        steps.resize(MACRO_STEPS, MacroStep::End);
+        let p = self.active_profile();
+        self.profile.update(|p| p.macros[n as usize] = steps.clone());
+        self.send(move |c| async move { c.set_macro(p, n, &steps).await });
+    }
+
+    pub fn edit_lighting(&self, zone: Zone, edit: impl FnOnce(&mut Lighting)) {
+        self.lighting.update(|l| edit(&mut l[zone as usize]));
+    }
+    pub fn send_lighting(&self, zone: Zone) {
+        let l = self.lighting.get_untracked()[zone as usize];
+        self.send(move |c| async move { c.set_lighting(zone, &l).await });
+    }
+
+    pub fn upload_fx(&self, zone: Zone, slot: u8, code: Vec<u8>) {
+        let app = *self;
+        self.send(move |c| async move {
+            c.upload_fx(slot, &code).await?;
+            app.fx.update(|f| f[slot as usize] = code);
+            app.edit_lighting(zone, |l| l.effect = CUSTOM_EFFECT + slot);
+            let l = app.lighting.get_untracked()[zone as usize];
+            c.set_lighting(zone, &l).await?;
+            app.say(format!("Stored as effect {}", slot + 1));
+            Ok(())
+        });
+    }
+
+    pub fn set_layout(&self, group: u8, choice: u8) {
+        self.layout.update(|l| l[group as usize] = choice);
+        self.selection.set(Vec::new());
+        self.send(move |c| async move { c.set_layout(group, choice).await });
+    }
+
+    pub fn set_calibration(&self, table: Vec<Calibration>) {
+        self.calibration.set(table.clone());
+        self.send(move |c| async move { c.set_calibration(&table).await });
+    }
+    pub fn set_curve(&self, slot: u8, curve: Curve) {
+        self.curves.update(|c| c[slot as usize] = curve);
+        self.send(move |c| async move { c.set_curve(slot, &curve).await });
+    }
+
+    // ---- demo ----------------------------------------------------------
+
+    pub fn is_demo(&self) -> bool {
+        self.link.get() == LinkState::Demo
+    }
+    pub fn sim_press(&self, key: u8, depth: f32) {
+        if let Some(sim) = self.sim.get_value() {
+            sim.borrow_mut().press(key, depth);
+        }
+    }
+    pub fn sim_release_all(&self) {
+        if let Some(sim) = self.sim.get_value() {
+            sim.borrow_mut().release_all();
+        }
+    }
+    /// Show how the page looks for a keyboard with other LEDs.
+    pub fn set_demo_leds(&self, (per_key, underglow): (bool, bool)) {
+        self.demo_leds.set((per_key, underglow));
+        self.session.update(|s| {
+            if let Some(s) = s {
+                let s = Arc::make_mut(s);
+                s.caps.per_key_leds = if per_key { s.caps.keys } else { 0 };
+                s.caps.underglow_leds = if underglow { s.board.underglow.len() as u8 } else { 0 };
+            }
+        });
+        if !per_key && !underglow && self.page.get_untracked() == Page::Lighting {
+            self.page.set(Page::Keys);
+        }
+    }
+}
+
+fn empty_session() -> Session {
+    Session {
+        hello: Hello { protocol: 0, firmware: [0; 3], mcu: Mcu::Other },
+        caps: Capabilities {
+            features: Features(0),
+            polling: PollingRates(0),
+            keys: 0,
+            layers: 0,
+            profiles: 0,
+            advanced_slots: 0,
+            macros: 0,
+            curves: 0,
+            per_key_leds: 0,
+            underglow_leds: 0,
+            effects: 0,
+            fx_slots: 0,
+            fx_max_len: 0,
+            adc_bits: 0,
+            scan_hz: 0,
+            descriptor_len: 0,
+        },
+        board: Board::default(),
+    }
+}
+
+pub fn now() -> f64 {
+    window().performance().map_or(0.0, |p| p.now())
+}
+
+/// Leave for the landing page when the keyboard is unplugged, and pick up a
+/// known one when it is plugged in.
+pub fn watch_usb(app: App) {
+    let Some(hid) = link::hid() else { return };
+    let unplugged = Closure::<dyn FnMut(web_sys::HidConnectionEvent)>::new(move |e: web_sys::HidConnectionEvent| {
+        let ours = app.client().is_some_and(|c| match c.transport() {
+            Link::Usb(usb) => usb.device == e.device(),
+            Link::Sim(_) => false,
+        });
+        if ours {
+            app.fail("The keyboard was unplugged. Unsaved changes are gone.");
+            app.disconnect();
+        }
+    });
+    let plugged = Closure::<dyn FnMut(web_sys::HidConnectionEvent)>::new(move |_| {
+        if app.page.get_untracked() == Page::Landing {
+            app.reconnect_remembered();
+        }
+    });
+    hid.set_ondisconnect(Some(unplugged.as_ref().unchecked_ref()));
+    hid.set_onconnect(Some(plugged.as_ref().unchecked_ref()));
+    unplugged.forget();
+    plugged.forget();
+}

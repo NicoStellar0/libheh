@@ -1,0 +1,36 @@
+[
+  {
+    "id": 1, "maker": "Gateron", "name": "KS-20 Magnetic White", "travel_mm": 4.1,
+    "rest_gauss": 102, "bottom_gauss": 905,
+    "source": "https://gateron.com/products/gateron-ks-20-magnetic-white-switch-set"
+  },
+  {
+    "id": 2, "maker": "Gateron", "name": "KS-20 Magnetic Orange, dual rail", "travel_mm": 4.1,
+    "rest_gauss": 75, "bottom_gauss": 700,
+    "source": "https://www.gateron.com/blog/detail/a-closer-look-at-the-gateron-ks-20-magnetic-hall-sensor-switch-set"
+  },
+  {
+    "id": 3, "maker": "Gateron", "name": "Magnetic Jade Pro", "travel_mm": 3.5,
+    "source": "https://gateron.com/blog/detail/gateron-magnetic-switches-series-for-the-ultimate-gaming-experience"
+  },
+  {
+    "id": 4, "maker": "Wooting", "name": "Lekker L60 V2", "travel_mm": 4.0,
+    "source": "https://wooting.io/product/lekker-switch-linear60"
+  },
+  {
+    "id": 5, "maker": "Wooting", "name": "Lekker L45 V2", "travel_mm": 4.0,
+    "source": "https://wooting.io/product/lekker-switch-l45-v2"
+  },
+  {
+    "id": 6, "maker": "Wooting", "name": "Lekker Tikken Medium", "travel_mm": 4.0,
+    "source": "https://wooting.io/product/wooting-lekker-tikken-medium-switch"
+  },
+  {
+    "id": 7, "maker": "GEON", "name": "Raw HE", "travel_mm": 3.4,
+    "source": "https://geon.works/products/geon-raw-he-switch"
+  },
+  {
+    "id": 8, "maker": "TTC", "name": "Elf King HE", "travel_mm": 3.4,
+    "source": "https://kbd.news/switch-comparison/GEON-Raw-HE-50gf-vs-TTC-Elf-King-HE-346-526.html"
+  }
+]

@@ -12,6 +12,25 @@ pub struct Magnet {
 }
 
 impl Magnet {
+    /// Fit the gap from the flux a maker publishes for rest and bottom. Magnets
+    /// used in switches are close to 2.9 mm wide and 3 mm long.
+    pub fn from_flux(travel_mm: f64, rest_gauss: f64, bottom_gauss: f64) -> Self {
+        let ratio = bottom_gauss / rest_gauss;
+        let magnet = |gap_mm| Self { radius_mm: 1.45, length_mm: 3.0, gap_mm };
+        // The ratio falls steadily with the gap, so bisection is enough.
+        let (mut near, mut far) = (0.05, 10.0);
+        for _ in 0..50 {
+            let gap = (near + far) / 2.0;
+            let m = magnet(gap);
+            if m.field(gap) / m.field(gap + travel_mm) > ratio {
+                near = gap;
+            } else {
+                far = gap;
+            }
+        }
+        magnet((near + far) / 2.0)
+    }
+
     /// Relative field on the axis at distance `d` from the face.
     pub fn field(&self, d: f64) -> f64 {
         let term = |z: f64| z / sqrt(z * z + self.radius_mm * self.radius_mm);

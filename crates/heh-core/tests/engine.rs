@@ -189,3 +189,12 @@ fn resolution_matches_the_slope() {
     assert!(deep < shallow, "the field is steeper near the sensor");
     assert!(shallow < 60, "{shallow}");
 }
+
+#[test]
+fn fits_published_flux() {
+    // Gateron KS-20 Magnetic White: 4.1 mm, 102 Gs at rest, 905 Gs at the bottom.
+    let m = Magnet::from_flux(4.1, 102.0, 905.0);
+    let ratio = m.field(m.gap_mm) / m.field(m.gap_mm + 4.1);
+    assert!((ratio - 905.0 / 102.0).abs() < 0.01, "{ratio}");
+    assert!((0.3..3.0).contains(&m.gap_mm), "implausible gap {}", m.gap_mm);
+}

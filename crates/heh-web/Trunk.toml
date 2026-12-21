@@ -1,0 +1,3 @@
+[build]
+# Relative, so the site also works from a sub-directory such as GitHub Pages.
+public_url = "./"
