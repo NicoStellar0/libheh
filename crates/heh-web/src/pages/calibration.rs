@@ -1,4 +1,4 @@
-use super::actuation::mm3;
+use super::{actuation::mm3, influence::Neighbours};
 use crate::{
     config::{REPOSITORY, SWITCH_REQUEST_EMAIL},
     state::{use_app, App},
@@ -269,6 +269,9 @@ pub fn Calibration() -> impl IntoView {
                 </dl>
             </div>
         </section>
+        <Show when=move || step.get() == Step::Overview>
+            <Neighbours />
+        </Show>
         <Show when=move || app.has(Features::CURVES)>
             <SwitchPicker />
         </Show>

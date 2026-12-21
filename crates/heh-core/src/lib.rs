@@ -2,18 +2,20 @@
 //! runs on any MCU. The browser demo runs this same code.
 //!
 //! ```text
-//! sample -> Filter -> normalise(calibration) -> Curve -> dead zones -> trigger -> Socd
+//! sample -> Filter -> normalise(calibration) -> Curve -> dead zones -> trigger -> Socd -> Output
 //! ```
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod curve;
 mod filter;
+mod output;
 mod socd;
 mod trigger;
 
 pub use curve::{resolution_um, travel_um, Magnet};
 pub use filter::Filter;
+pub use output::{Bindings, Event, Output, STEP_MS, TAP_MS, TERM_MS};
 pub use socd::Socd;
 pub use trigger::Trigger;
 

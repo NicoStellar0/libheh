@@ -81,6 +81,7 @@ const NAV: &[(Page, &str)] = &[
     (Page::Macros, "Macros"),
     (Page::Lighting, "Lighting"),
     (Page::Calibration, "Calibration"),
+    (Page::Test, "Test"),
     (Page::Layout, "Layout"),
     (Page::Settings, "Settings"),
 ];
@@ -149,6 +150,7 @@ fn Shell() -> impl IntoView {
                     Page::Macros => view! { <pages::Macros /> }.into_any(),
                     Page::Lighting => view! { <pages::Lighting /> }.into_any(),
                     Page::Calibration => view! { <pages::Calibration /> }.into_any(),
+                    Page::Test => view! { <pages::Tester /> }.into_any(),
                     Page::Layout => view! { <pages::Layout /> }.into_any(),
                     Page::Settings => view! { <pages::Settings /> }.into_any(),
                 }}

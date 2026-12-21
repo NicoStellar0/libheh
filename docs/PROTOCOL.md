@@ -119,7 +119,7 @@ Controller ids are only displayed: 1 STM32F4, 2 STM32F7, 3 STM32H7, 4 STM32G4, 5
 
 Feature bits: 0 rapid trigger, 1 continuous rapid trigger, 2 SOCD, 3 dynamic keystrokes,
 4 tap or hold, 5 toggle, 6 macros, 7 n-key rollover, 8 temperature compensation, 9 own
-effects, 10 LED streaming, 11 bootloader command, 12 switch curves.
+effects, 10 LED streaming, 11 bootloader command, 12 switch curves, 13 key on release.
 
 ### Settings
 
@@ -143,6 +143,10 @@ rapid trigger, bit 1 continuous), 0.
 | 2 dynamic keystroke | 4 × `u16` keycode, 4 × `u8` actions, `u16` bottom depth |
 | 3 tap or hold | `u16` tap, `u16` hold, `u16` time in ms, hold when another key is pressed |
 | 4 toggle | `u16` keycode, `u16` time in ms after which it acts as a normal key |
+| 5 key on release | `u16` keycode pressed after letting go, `u16` for how many ms (up to 1000) |
+
+For kind 3, another key pressed before the time is up decides: hold if the flag is set, else tap.
+Kind 1 applies to all layers, the others only to the layer they name.
 
 SOCD modes: 0 last press wins, 1 first press, 2 this key, 3 partner, 4 neither, 5 deeper key.
 

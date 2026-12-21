@@ -119,6 +119,8 @@ Features: u32 {
     BOOTLOADER = 11,
     /// Per-switch magnet curves.
     CURVES = 12,
+    /// [`AdvancedKind::OnRelease`].
+    ON_RELEASE = 13,
 });
 
 flags!(PollingRates: u8 {
@@ -336,21 +338,18 @@ pub enum AdvancedKind {
     /// Up to four keycodes with an action at each of the four stages of a stroke.
     /// `actions[i]`: 2 bits per stage (press, bottom, leave bottom, release);
     /// 0 = none / keep, 1 = tap, 2 = hold from here, 3 = release here.
-    Dks {
-        codes: [u16; 4],
-        actions: [u8; 4],
-        bottom_um: u16,
-    },
+    Dks { codes: [u16; 4], actions: [u8; 4], bottom_um: u16 },
     ModTap {
         tap: u16,
         hold: u16,
         term_ms: u16,
+        /// Another key pressed before `term_ms` makes it a hold, otherwise a tap.
         hold_on_other: bool,
     },
-    Toggle {
-        code: u16,
-        term_ms: u16,
-    },
+    /// A tap latches the code until the next tap, holding works as usual.
+    Toggle { code: u16, term_ms: u16 },
+    /// The key itself while held, then another one for a moment after letting go.
+    OnRelease { code: u16, hold_ms: u16 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -391,6 +390,11 @@ impl Wire for AdvancedKey {
                 b.u16(term_ms);
                 4
             }
+            AdvancedKind::OnRelease { code, hold_ms } => {
+                b.u16(code);
+                b.u16(hold_ms);
+                5
+            }
         };
         w.bytes(&[tag, self.layer, self.key, 0]);
         w.bytes(&body);
@@ -408,6 +412,7 @@ impl Wire for AdvancedKey {
             },
             3 => AdvancedKind::ModTap { tap: b.u16()?, hold: b.u16()?, term_ms: b.u16()?, hold_on_other: b.bool()? },
             4 => AdvancedKind::Toggle { code: b.u16()?, term_ms: b.u16()? },
+            5 => AdvancedKind::OnRelease { code: b.u16()?, hold_ms: b.u16()? },
             _ => return None,
         };
         Some(Self { layer, key, kind })

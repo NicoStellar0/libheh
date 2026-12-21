@@ -85,7 +85,7 @@ fn import(text: &str, board: &str, like: &Profile) -> Result<Profile, String> {
     Ok(p)
 }
 
-fn download(name: &str, text: &str) -> Result<(), JsValue> {
+pub fn download(name: &str, text: &str) -> Result<(), JsValue> {
     let blob = web_sys::Blob::new_with_str_sequence(&js_sys::Array::of1(&text.into()).unchecked_into())?;
     let url = web_sys::Url::create_object_url_with_blob(&blob)?;
     let a: web_sys::HtmlAnchorElement = document().create_element("a")?.unchecked_into();

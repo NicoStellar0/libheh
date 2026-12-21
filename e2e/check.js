@@ -134,6 +134,70 @@ const tests = {
     assert.equal(await p.getAttribute('label.range >> nth=0 >> input[type=range]', 'max'), '3.5');
   },
 
+  async 'what is configured is what is typed'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Key behaviour');
+    for (const name of ['Stop on release', 'Useful Caps Lock']) {
+      await p.click(`.presets >> text="${name}"`);
+      await p.waitForSelector(`text="${name} is set up"`);
+    }
+    assert.equal(await p.locator('.list > .entry').count(), 5);
+    await shot(p, 'presets');
+    await nav(p, 'Test');
+    const rows = () => p.locator('.presses tbody th').allTextContents();
+    const newest = (name) => p.waitForSelector(`.presses tbody tr:first-child th:text-is("${name}")`);
+    await p.keyboard.press('CapsLock', { delay: 120 });
+    await newest('Esc');
+    await p.keyboard.down('CapsLock');
+    await newest('L Ctrl');
+    await p.keyboard.up('CapsLock');
+    await p.click('text="Clear"');
+    await p.keyboard.press('KeyA', { delay: 200 });
+    await newest('D');
+    assert.deepEqual(await rows(), ['D', 'A']);
+    await p.waitForSelector('.presses tbody tr:first-child td:text-is("40 ms")');
+    await shot(p, 'typed');
+
+    await p.click('text="Record this key"');
+    await p.keyboard.press('KeyA', { delay: 200 });
+    await p.waitForTimeout(200);
+    const [file] = await Promise.all([p.waitForEvent('download'), p.click('text="Stop and save the file"')]);
+    const lines = fs.readFileSync(await file.path(), 'utf8').trim().split('\n');
+    assert.equal(lines[0], 'ms,raw,travel_mm,pressed');
+    assert(lines.length > 10 && lines.some((l) => l.endsWith(',1')), `${lines.length} lines`);
+  },
+
+  async 'keys on the keyboard change what the page shows'(open) {
+    const p = await open({}, '#demo');
+    await p.click('#key-16');
+    await p.click('[role=tab]:text-is("Keyboard")');
+    await p.click('.codes >> text="Win lock"');
+    await nav(p, 'Settings');
+    const lock = p.locator('label.toggle', { hasText: 'Win' }).locator('input').first();
+    assert.equal(await lock.isChecked(), false);
+    // The key has no letter any more, so touch it.
+    await nav(p, 'Test');
+    const box = await p.locator('#key-16').boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.mouse.down();
+    await p.waitForTimeout(200);
+    await p.mouse.up();
+    await p.waitForSelector('.presses >> text="Win lock"');
+    await nav(p, 'Settings');
+    await p.waitForFunction(() => [...document.querySelectorAll('label.toggle')].some((l) => /Win/.test(l.textContent) && l.querySelector('input').checked));
+  },
+
+  async 'influence between keys is measured'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Calibration');
+    await p.click('text="Measure"');
+    await p.waitForTimeout(400);
+    await p.click('text="Press some keys for me"');
+    await p.waitForSelector('text=/^[3-9] keys measured. The strongest is 0.0\\d+ mm. The keyboard ignores/');
+    assert((await p.locator('.faults li').count()) > 0);
+    await shot(p, 'influence');
+  },
+
   async 'effects can be chosen, written and stored'(open) {
     const p = await open({}, '#demo');
     await nav(p, 'Lighting');
@@ -229,7 +293,7 @@ const tests = {
     await p.waitForSelector('.key');
     await p.click('text="Connect keyboard"');
     await p.waitForSelector('nav');
-    assert.deepEqual(await pages(p), ['Keys', 'Actuation', 'Calibration', 'Layout', 'Settings']);
+    assert.deepEqual(await pages(p), ['Keys', 'Actuation', 'Calibration', 'Test', 'Layout', 'Settings']);
     await nav(p, 'Actuation');
     await p.click('text="W A S D"');
     assert.equal(await p.locator('text="Rapid trigger"').count(), 0);
@@ -290,8 +354,8 @@ async function fakeHid(page, args) {
       // Chromium's remark about preloading says nothing about this page.
       page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/integrity. attribute/.test(m.text()) && noise.push(m.text()));
       page.on('pageerror', (e) => noise.push(e.message));
-      if (hid) { const board = await fakeHid(page, hid); cleanup.push(() => board.kill()); }
       cleanup.push(() => context.close());
+      if (hid) { const board = await fakeHid(page, hid); cleanup.push(() => board.kill()); }
       await page.goto(`http://localhost:${server.address().port}/${hash}`);
       if (hash) await page.waitForSelector('nav');
       cleanup.page = page;

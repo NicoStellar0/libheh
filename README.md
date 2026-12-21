@@ -15,7 +15,10 @@ keyboard, open the demo: it runs the firmware libraries against a simulated HEH8
   real precision of each key.
 - A [switch list](switches/switches.json) with a magnet curve per model.
 - Opposing keys (Snap Tap, Rappy Snappy and four other SOCD modes), dynamic
-  keystrokes, tap or hold, toggles, macros.
+  keystrokes, tap or hold, toggles, a key on release, macros. Ready-made sets for
+  the common ones.
+- A test page that shows what arrives at the computer and records single keys, and
+  a check of how much neighbouring magnets disturb each other.
 - Remapping on every layer, by clicking or typing. Profiles, import, export.
 - 39 effects for per-key LEDs and underglow, [a small language](docs/EFFECTS.md)
   for your own, and Snake and Minesweeper on the keys.
@@ -27,8 +30,6 @@ keyboard, open the demo: it runs the firmware libraries against a simulated HEH8
 - The web app and the libraries work and are tested against the simulator. They
   have **not been tried on a physical keyboard yet**.
 - There is no HEH87 firmware here yet, only the libraries it needs.
-- The demo stores layers, macros, dynamic keystrokes, tap or hold and toggles, but
-  does not play them out. Running them is up to the firmware.
 - Only the two Gateron KS-20 curves use published flux values. The other switches
   use a typical curve until somebody measures them.
 
@@ -60,7 +61,7 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="1234", TAG+="uaccess"
 | Folder | Content | Runs on |
 | --- | --- | --- |
 | `crates/heh-protocol` | Packets, records and the firmware's dispatcher | keyboard and browser |
-| `crates/heh-core` | Sensor signal to key press | keyboard and demo |
+| `crates/heh-core` | Sensor signal to key press to keycode | keyboard and demo |
 | `crates/heh-fx` | Lighting language and effects | keyboard and browser |
 | `crates/heh-sim` | Simulated HEH87 | demo and tests |
 | `crates/heh-client` | Host side of the protocol | browser |

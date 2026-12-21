@@ -38,6 +38,7 @@ fn records_round_trip() {
         AdvancedKind::Dks { codes: [4, 5, 6, 7], actions: [1, 2, 3, 4], bottom_um: 3200 },
         AdvancedKind::ModTap { tap: 4, hold: 0xE0, term_ms: 200, hold_on_other: true },
         AdvancedKind::Toggle { code: 0x39, term_ms: 180 },
+        AdvancedKind::OnRelease { code: 7, hold_ms: 40 },
     ] {
         round(AdvancedKey { layer: 1, key: 7, kind });
     }

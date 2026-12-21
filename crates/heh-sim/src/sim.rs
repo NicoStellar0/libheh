@@ -1,5 +1,5 @@
 use crate::heh87;
-use heh_core::{KeyEngine, Magnet, Socd, MIN_SPAN};
+use heh_core::{Bindings, Event, KeyEngine, Magnet, Output, Socd, MIN_SPAN};
 use heh_protocol::*;
 
 pub const SIM_MAGNET: Magnet = Magnet { radius_mm: 1.45, length_mm: 3.0, gap_mm: 1.3 };
@@ -14,6 +14,11 @@ const CURVES: usize = 4;
 const FX_SLOTS: usize = 4;
 const FX_MAX: usize = 512;
 const REST_MS: u32 = 1500;
+/// How much of its swing a magnet adds to the sensor 1u away. A made-up but
+/// plausible value; it falls with the cube of the distance.
+const CROSSTALK: f64 = 0.0012;
+/// Unread events are dropped beyond this many.
+const EVENTS_MAX: usize = 256;
 
 #[derive(Clone, PartialEq)]
 struct Profile {
@@ -21,6 +26,21 @@ struct Profile {
     actuation: Vec<Actuation>,
     advanced: Vec<AdvancedKey>,
     macros: Vec<Vec<MacroStep>>,
+}
+
+impl Bindings for Profile {
+    fn layers(&self) -> u8 {
+        LAYERS as u8
+    }
+    fn keycode(&self, layer: u8, key: u8) -> u16 {
+        self.keymap[layer as usize][key as usize]
+    }
+    fn advanced(&self) -> &[AdvancedKey] {
+        &self.advanced
+    }
+    fn macro_step(&self, number: u8, step: usize) -> MacroStep {
+        self.macros.get(number as usize).and_then(|m| m.get(step)).copied().unwrap_or_default()
+    }
 }
 
 /// Everything that `Save` writes to flash.
@@ -88,6 +108,13 @@ pub struct VirtualBoard {
     position: Vec<f64>,
     reported: Vec<bool>,
     socd: Vec<Socd>,
+    /// Sensors close enough to feel a key's magnet, with their share of it.
+    neighbours: Vec<Vec<(usize, f64)>>,
+    output: Output<KEYS>,
+    /// Profile the output works with.
+    typing_in: u8,
+    clock_ms: u32,
+    events: Vec<(u32, Event)>,
     fx_upload: Vec<Vec<u8>>,
     calibrating: Calibrating,
     streaming: bool,
@@ -142,7 +169,7 @@ impl VirtualBoard {
         let config = Config::factory(calibration);
         Self {
             capabilities: Capabilities {
-                features: Features(0x1FFF),
+                features: Features(0x3FFF),
                 polling: PollingRates(0xF),
                 keys: KEYS as u8,
                 layers: LAYERS as u8,
@@ -169,6 +196,11 @@ impl VirtualBoard {
             position: vec![0.0; KEYS],
             reported: vec![false; KEYS],
             socd: vec![Socd::default(); ADVANCED],
+            neighbours: neighbours(),
+            output: Output::default(),
+            typing_in: 0,
+            clock_ms: 0,
+            events: Vec::new(),
             fx_upload: vec![vec![0; FX_MAX]; FX_SLOTS],
             calibrating: Calibrating {
                 phase: CalibrationPhase::Idle,
@@ -196,6 +228,21 @@ impl VirtualBoard {
         self.target.fill(0.0);
     }
 
+    /// What the keyboard has sent to the computer since the last call, with the
+    /// board's own clock in milliseconds.
+    pub fn take_events(&mut self) -> Vec<(u32, Event)> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Whether the computer sees this keycode as held.
+    pub fn is_down(&self, code: u16) -> bool {
+        self.output.is_down(code)
+    }
+
+    pub fn active_layer(&self) -> u8 {
+        self.output.layer()
+    }
+
     pub fn streaming(&self) -> bool {
         self.streaming
     }
@@ -210,14 +257,22 @@ impl VirtualBoard {
 
     fn scan(&mut self, mounted: &[u8]) {
         const SPEED_UM_PER_MS: f64 = 45.0;
+        self.clock_ms = self.clock_ms.wrapping_add(1);
         let profile = &self.config.profiles[self.config.settings.profile as usize];
+        let mut near = [0.0; KEYS];
         for k in 0..KEYS {
             let step = (self.target[k] - self.position[k]).clamp(-SPEED_UM_PER_MS, SPEED_UM_PER_MS);
             self.position[k] += step;
+            if self.position[k] > 0.0 {
+                let down = self.position[k] / SWITCH_TRAVEL_UM as f64;
+                self.neighbours[k].iter().for_each(|(other, share)| near[*other] += down * share);
+            }
+        }
+        for k in 0..KEYS {
             let s = &self.sensors[k];
             let travel = SWITCH_TRAVEL_UM as f64 / 1000.0;
             let at = |z: f64| SIM_MAGNET.field(SIM_MAGNET.gap_mm + travel - z);
-            let n = (at(self.position[k] / 1000.0) - at(0.0)) / (at(travel) - at(0.0));
+            let n = (at(self.position[k] / 1000.0) - at(0.0)) / (at(travel) - at(0.0)) + near[k];
             let noise = (0..6).map(|_| random(&mut self.rng)).sum::<f64>() - 3.0;
             let v = s.rest + self.heat_drift + n * s.span + noise * s.noise * std::f64::consts::SQRT_2;
             self.raw[k] = v.clamp(0.0, 65535.0) as u16;
@@ -244,6 +299,55 @@ impl VirtualBoard {
         if self.calibrating.phase != CalibrationPhase::Idle {
             // Nothing is typed during calibration.
             self.reported.fill(false);
+        }
+        self.type_out();
+    }
+
+    fn type_out(&mut self) {
+        let settings = self.config.settings;
+        let (now, mut fresh) = (self.clock_ms, Vec::new());
+        let mut send = |e| fresh.push(e);
+        if self.typing_in != settings.profile {
+            self.output.release_all(&mut send);
+            self.typing_in = settings.profile;
+        }
+        self.output.win_lock = settings.win_lock;
+        let pressed: &[bool; KEYS] = self.reported.as_slice().try_into().expect("one state per key");
+        let engines = &self.engines;
+        let profile = &self.config.profiles[settings.profile as usize];
+        self.output.update(now, pressed, |k| engines[k].travel_um(), profile, &mut send);
+        for e in fresh {
+            if let Event::System(code) = e {
+                self.carry_out(code);
+            }
+            if self.events.len() < EVENTS_MAX {
+                self.events.push((now, e));
+            }
+        }
+    }
+
+    fn carry_out(&mut self, code: u16) {
+        use heh_protocol::keycode::system::*;
+        let s = &mut self.config.settings;
+        let [keys, glow] = &mut self.config.lighting;
+        let effects = heh_fx::BUILTIN.len() as u8;
+        let next = |e: u8| if e + 1 < effects { e + 1 } else { 0 };
+        match code {
+            WIN_LOCK => s.win_lock = !s.win_lock,
+            PROFILE_NEXT => s.profile = (s.profile + 1) % PROFILES as u8,
+            PROFILE..=0x051F if ((code - PROFILE) as usize) < PROFILES => s.profile = (code - PROFILE) as u8,
+            LED_TOGGLE => keys.on = !keys.on,
+            LED_NEXT => keys.effect = next(keys.effect),
+            LED_PREV => keys.effect = keys.effect.min(effects).checked_sub(1).unwrap_or(effects - 1),
+            LED_BRIGHTER => keys.brightness = keys.brightness.saturating_add(16),
+            LED_DIMMER => keys.brightness = keys.brightness.saturating_sub(16),
+            LED_FASTER => keys.speed = keys.speed.saturating_add(16),
+            LED_SLOWER => keys.speed = keys.speed.saturating_sub(16),
+            LED_HUE => keys.c1.h = keys.c1.h.wrapping_add(12),
+            GLOW_TOGGLE => glow.on = !glow.on,
+            GLOW_NEXT => glow.effect = next(glow.effect),
+            // There is nothing to restart here.
+            _ => {}
         }
     }
 
@@ -304,6 +408,22 @@ impl VirtualBoard {
     }
 }
 
+fn neighbours() -> Vec<Vec<(usize, f64)>> {
+    let shapes = heh87::shapes();
+    let centre = |k: usize| {
+        let s = shapes.iter().find(|s| s.key as usize == k)?;
+        Some(((s.x as f64 + s.w as f64 / 2.0) / 16.0, (s.y as f64 + s.h as f64 / 2.0) / 16.0))
+    };
+    let at: Vec<_> = (0..KEYS).map(centre).collect();
+    let share = |a: usize, b: usize| {
+        let ((ax, ay), (bx, by)) = (at[a]?, at[b]?);
+        let d = (ax - bx).hypot(ay - by);
+        // Closer than that are alternatives of one another, never both there.
+        (a != b && (0.7..2.0).contains(&d)).then(|| (b, CROSSTALK / d.powi(3)))
+    };
+    (0..KEYS).map(|a| (0..KEYS).filter_map(|b| share(a, b)).collect()).collect()
+}
+
 fn random(state: &mut u32) -> f64 {
     *state ^= *state << 13;
     *state ^= *state >> 17;
@@ -344,6 +464,7 @@ fn valid_advanced(a: &AdvancedKey) -> bool {
     match a.kind {
         AdvancedKind::Empty => true,
         AdvancedKind::Socd { partner, .. } => key(a.key) && key(partner) && a.key != partner,
+        AdvancedKind::OnRelease { hold_ms, .. } => key(a.key) && (a.layer as usize) < LAYERS && hold_ms <= 1000,
         _ => key(a.key) && (a.layer as usize) < LAYERS,
     }
 }

@@ -71,9 +71,11 @@ pub fn Landing() -> impl IntoView {
                     <dt>"Opposing keys"</dt>
                     <dd>"Snap Tap, Rappy Snappy and four more ways to resolve A and D held together."</dd>
                     <dt>"One key, several jobs"</dt>
-                    <dd>"Dynamic keystrokes with four stages, tap or hold, toggles, and recorded macros."</dd>
+                    <dd>"Dynamic keystrokes with four stages, tap or hold, toggles, a key on release, and recorded macros."</dd>
                     <dt>"Layers"</dt>
                     <dd>"Remap everything on every layer, by clicking or simply by typing the new key."</dd>
+                    <dt>"Proof"</dt>
+                    <dd>"A test page that shows what arrives at the computer, and a check of how much neighbouring magnets disturb each other."</dd>
                     <dt>"Light"</dt>
                     <dd>{format!("{} effects for per-key LEDs and underglow, a small language to write your own, plus Snake and Minesweeper on the keys.", BUILTIN.len())}</dd>
                     <dt>"Speed"</dt>

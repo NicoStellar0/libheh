@@ -1,3 +1,4 @@
+use heh_core::Event;
 use heh_protocol::*;
 use heh_sim::*;
 
@@ -150,4 +151,60 @@ fn positions_outside_the_layout_never_type() {
     b.tick(200);
     assert!(b.analog(16).unwrap().pressed);
     assert!(!b.analog(hidden).unwrap().pressed);
+}
+
+fn set<T: Wire>(b: &mut VirtualBoard, blob: Blob, index: u8, at: usize, value: &T) {
+    let mut data = vec![0; T::SIZE];
+    value.write(&mut Writer::new(&mut data));
+    b.write_blob(blob, index, at * T::SIZE, &data).unwrap();
+}
+
+#[test]
+fn the_board_types_what_was_configured() {
+    let mut b = VirtualBoard::new();
+    let tap_hold = AdvancedKind::ModTap { tap: 0x29, hold: 0xE0, term_ms: 200, hold_on_other: true };
+    set(&mut b, Blob::Advanced, 0, 0, &AdvancedKey { layer: 0, key: 16, kind: tap_hold });
+    let typed = |b: &mut VirtualBoard, depth: f32, ms: u32| {
+        b.press(16, depth);
+        (0..ms).for_each(|_| b.tick(1));
+        b.take_events().into_iter().map(|e| e.1).collect::<Vec<_>>()
+    };
+    let mut events = typed(&mut b, 1.0, 100);
+    events.extend(typed(&mut b, 0.0, 150));
+    assert_eq!(events, [Event::Down(0x29), Event::Up(0x29)]);
+    let mut events = typed(&mut b, 1.0, 400);
+    events.extend(typed(&mut b, 0.0, 150));
+    assert_eq!(events, [Event::Down(0xE0), Event::Up(0xE0)]);
+
+    // A key that switches the profile takes the new keymap along.
+    b.write_blob(Blob::Keymap, 0, 17 * 2, &keycode::system::PROFILE_NEXT.to_le_bytes()).unwrap();
+    b.press(17, 1.0);
+    b.tick(200);
+    assert_eq!(b.settings().profile, 1);
+    b.release_all();
+    b.tick(200);
+    b.take_events();
+    assert_eq!(typed(&mut b, 1.0, 100), [Event::Down(4)], "plain A in the other profile");
+}
+
+/// Magnets reach the next sensor, but the dead zone takes care of that.
+#[test]
+fn neighbours_feel_a_key_but_do_not_move() {
+    let mut b = VirtualBoard::new();
+    let mean = |b: &mut VirtualBoard, k: u8| {
+        (0..200)
+            .map(|_| {
+                b.tick(1);
+                b.analog(k).unwrap().raw as f64
+            })
+            .sum::<f64>()
+            / 200.0
+    };
+    let before = mean(&mut b, 17);
+    b.press(16, 1.0);
+    b.press(18, 1.0);
+    b.tick(200);
+    let moved = mean(&mut b, 17) - before;
+    assert!((30.0..120.0).contains(&moved), "{moved}");
+    assert_eq!(b.analog(17).unwrap().travel_um, 0);
 }

@@ -182,6 +182,8 @@ main > .tools:first-child, .panel > .segmented:first-child { margin-top: 0; }
 .panel { background: var(--sheet); border-radius: 8px; padding: 1.4rem; margin-block: 1.4rem; }
 .panel label.button, .panel button:not(.primary, .danger, [aria-pressed="true"], [aria-checked="true"]), .panel select, .panel input:is([type="text"], [type="search"], [type="number"]) { background-color: var(--alu); }
 .panel :is(.quiet, .list > button, .tabs button):not([aria-pressed="true"]) { background: none !important; }
+.panel p + .faults { margin-top: 0.8rem; }
+.panel button + .hint { margin-top: 0.6rem; }
 .panel h2:not(:first-child) { margin-top: 2rem; }
 .panel h3 { margin-block: 1.4rem 0.5rem; }
 .panel h3:first-child { margin-top: 0; }
@@ -207,9 +209,15 @@ main > .tools:first-child, .panel > .segmented:first-child { margin-top: 0; }
 .choices legend { font-weight: 620; margin-bottom: 0.5rem; padding: 0; }
 .choices label { display: flex; gap: 0.7rem; cursor: pointer; }
 .choices input { accent-color: var(--ink); margin-top: 0.3rem; flex: none; width: 1.05rem; height: 1.05rem; }
+.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 0.6rem; margin-block: 0.8rem; }
+.presets .entry { justify-content: flex-start; }
 .scroll { overflow-x: auto; }
 table { border-spacing: 0.35rem; margin: 0.8rem -0.35rem; }
 th { text-align: left; font-weight: 560; }
+.presses { border-spacing: 0; width: 100%; margin: 0.8rem 0; }
+.presses :is(th, td) { padding: 0.25rem 1rem 0.25rem 0; font-variant-numeric: tabular-nums; }
+.presses thead th { color: var(--soft); font-weight: 440; }
+.presses .bounce td:last-child { color: var(--red); font-weight: 640; }
 .steps { padding: 0; margin: 1rem 0; list-style: none; display: grid; gap: 0.4rem; }
 .steps li { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .steps[inert] { opacity: 0.6; }

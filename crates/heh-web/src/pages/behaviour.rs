@@ -22,6 +22,8 @@ const SOCD: [(SocdMode, &str, &str); 6] = [
     (SocdMode::PartnerWins, "Second key always wins", "Regardless of order."),
 ];
 
+const RULES: &str = "Some games forbid help with strafing and stopping, and Counter-Strike 2 servers can kick for it. Keep a profile without it.";
+
 const STAGES: [&str; 4] = ["Press", "Bottom", "Leave bottom", "Release"];
 const ACTIONS: [&str; 4] = ["Nothing", "Tap", "Hold from here", "Let go here"];
 
@@ -46,7 +48,93 @@ fn describe(app: App, a: &AdvancedKey) -> (String, &'static str) {
         AdvancedKind::Dks { .. } => (key, "Dynamic keystroke"),
         AdvancedKind::ModTap { .. } => (key, "Tap or hold"),
         AdvancedKind::Toggle { .. } => (key, "Toggle"),
+        AdvancedKind::OnRelease { code, .. } => (format!("{key}, then {}", keys::long_name(code)), "Key on release"),
     }
+}
+
+/// A ready-made set: what it needs, its name, what it does, and its entries as
+/// HID usage of the key (and of a partner) with the behaviour.
+struct Preset {
+    needs: Features,
+    name: &'static str,
+    help: &'static str,
+    entries: &'static [(u16, u16, fn(u8) -> AdvancedKind)],
+}
+
+const W: u16 = 0x1A;
+const A: u16 = 0x04;
+const S: u16 = 0x16;
+const D: u16 = 0x07;
+const CTRL: u16 = 0xE0;
+const SHIFT: u16 = 0xE1;
+const CAPS: u16 = 0x39;
+const ESC: u16 = 0x29;
+
+fn strafe(partner: u8) -> AdvancedKind {
+    AdvancedKind::Socd { partner, mode: SocdMode::LastInput, both_um: 0 }
+}
+fn stop_with<const CODE: u16>(_: u8) -> AdvancedKind {
+    AdvancedKind::OnRelease { code: CODE, hold_ms: 40 }
+}
+
+const PRESETS: &[Preset] = &[
+    Preset {
+        needs: Features::SOCD,
+        name: "Quick strafing",
+        help: "A and D, W and S: the last press wins.",
+        entries: &[(A, D, strafe), (W, S, strafe)],
+    },
+    Preset {
+        needs: Features::ON_RELEASE,
+        name: "Stop on release",
+        help: "Letting go of W, A, S or D briefly presses the opposite key.",
+        entries: &[(A, A, stop_with::<D>), (D, D, stop_with::<A>), (W, W, stop_with::<S>), (S, S, stop_with::<W>)],
+    },
+    Preset {
+        needs: Features::DKS,
+        name: "Walk, then run",
+        help: "W walks. Pressed to the bottom it also holds Shift.",
+        entries: &[(W, W, |_| AdvancedKind::Dks {
+            codes: [W, SHIFT, 0, 0],
+            actions: [2, 2 << 2 | 3 << 4, 0, 0],
+            bottom_um: 3000,
+        })],
+    },
+    Preset {
+        needs: Features::TOGGLE,
+        name: "Stay crouched",
+        help: "Tap left Ctrl to crouch and again to stand up. Holding works as usual.",
+        entries: &[(CTRL, CTRL, |_| AdvancedKind::Toggle { code: CTRL, term_ms: 200 })],
+    },
+    Preset {
+        needs: Features::MOD_TAP,
+        name: "Useful Caps Lock",
+        help: "Tap for Esc, hold for Ctrl.",
+        entries: &[(CAPS, CAPS, |_| AdvancedKind::ModTap { tap: ESC, hold: CTRL, term_ms: 200, hold_on_other: true })],
+    },
+];
+
+/// Put a preset into the slots. Entries of the same kind of key are replaced,
+/// so that applying it twice changes nothing. `None` if there is no room or a
+/// key is missing.
+fn place(preset: &Preset, base: &[u16], slots: &[AdvancedKey]) -> Option<Vec<(u8, AdvancedKey)>> {
+    let mut slots = slots.to_vec();
+    let mut changes = Vec::new();
+    for (key, partner, kind) in preset.entries {
+        let find = |usage: u16| base.iter().position(|c| *c == usage).map(|k| k as u8);
+        let (key, kind) = (find(*key)?, kind(find(*partner)?));
+        let socd = |k: &AdvancedKind| matches!(k, AdvancedKind::Socd { .. });
+        // SOCD works on the key itself and can be combined with the others.
+        let same = |a: &AdvancedKey| match a.kind {
+            AdvancedKind::Empty => false,
+            AdvancedKind::Socd { partner, .. } => socd(&kind) && (a.key == key || partner == key),
+            _ => !socd(&kind) && (a.layer, a.key) == (0, key),
+        };
+        let at = slots.iter().position(same).or_else(|| slots.iter().position(|a| a.kind == AdvancedKind::Empty))?;
+        slots[at] = AdvancedKey { layer: 0, key, kind };
+        changes.push((at as u8, slots[at]));
+    }
+    Some(changes)
 }
 
 #[component]
@@ -74,6 +162,31 @@ pub fn Behaviour() -> impl IntoView {
         app.set_advanced(slot as u8, AdvancedKey { layer: 0, key: a, kind: kind(a, d) });
         open.set(Some(slot as u8));
         partner.set(false);
+    };
+    let apply = move |preset: &'static Preset| {
+        let changes = app.profile.with_untracked(|p| place(preset, p.keymap.first()?, &p.advanced));
+        let Some(changes) = changes else {
+            return app.fail("This needs keys or free slots that are not there.");
+        };
+        open.set(None);
+        for (slot, a) in changes {
+            app.set_advanced(slot, a);
+        }
+        app.say(format!("{} is set up", preset.name));
+    };
+    let presets = move || {
+        PRESETS
+            .iter()
+            .filter(|p| app.has(p.needs))
+            .map(|p| {
+                view! {
+                    <button type="button" class="entry" on:click=move |_| apply(p)>
+                        <b>{p.name}</b>
+                        <span>{p.help}</span>
+                    </button>
+                }
+            })
+            .collect_view()
     };
     let list = move || {
         app.profile
@@ -166,6 +279,11 @@ pub fn Behaviour() -> impl IntoView {
                             "Add toggle"
                         </button>
                     </Show>
+                    <Show when=move || app.has(Features::ON_RELEASE)>
+                        <button type="button" on:click=move |_| add(|_, _| AdvancedKind::OnRelease { code: D, hold_ms: 40 })>
+                            "Add key on release"
+                        </button>
+                    </Show>
                 </div>
             </div>
             <div>
@@ -181,6 +299,7 @@ pub fn Behaviour() -> impl IntoView {
                                     AdvancedKind::Dks { .. } => view! { <DksEditor open /> }.into_any(),
                                     AdvancedKind::ModTap { .. } => view! { <ModTapEditor open /> }.into_any(),
                                     AdvancedKind::Toggle { .. } => view! { <ToggleEditor open /> }.into_any(),
+                                    AdvancedKind::OnRelease { .. } => view! { <ReleaseEditor open /> }.into_any(),
                                 }}
                                 <button
                                     type="button"
@@ -195,6 +314,11 @@ pub fn Behaviour() -> impl IntoView {
                             }
                         })
                 }}
+                <Show when=move || editor.get().is_none()>
+                    <h2>"Ready-made"</h2>
+                    <div class="presets">{presets}</div>
+                    <p class="hint">{RULES}</p>
+                </Show>
             </div>
         </section>
     }
@@ -284,9 +408,7 @@ fn SocdEditor(open: Open, partner: RwSignal<bool>) -> impl IntoView {
             })
             on_change=commit
         />
-        <p class="hint">
-            "Some games forbid automatic counter-strafing, and Counter-Strike 2 servers can kick for it. Keep a profile without it."
-        </p>
+        <p class="hint">{RULES}</p>
     }
 }
 
@@ -413,6 +535,7 @@ fn ModTapEditor(open: Open) -> impl IntoView {
         />
         <Toggle
             label="Hold as soon as another key is pressed"
+            help="Off: another key pressed that early makes it a tap."
             on=Signal::derive(move || parts().3)
             set=Callback::new(move |on| {
                 let (t, h, ms, _) = untrack(parts);
@@ -450,5 +573,60 @@ fn ToggleEditor(open: Open) -> impl IntoView {
             on_input=Callback::new(move |v: f64| put(AdvancedKind::Toggle { code: untrack(parts).0, term_ms: v as u16 }))
             on_change=commit
         />
+    }
+}
+
+#[component]
+fn ReleaseEditor(open: Open) -> impl IntoView {
+    let app = use_app();
+    let (get, put, commit) = access(app, open);
+    let parts = move || match get().kind {
+        AdvancedKind::OnRelease { code, hold_ms } => (code, hold_ms),
+        _ => (0, 40),
+    };
+    view! {
+        <h2>{key_title(app, open)} ": key on release"</h2>
+        <p class="hint">"The key works as usual. Letting go of it presses another key for a moment."</p>
+        <div class="pair">
+            <label>"Then press" <CodeSelect label="Then press" value=Signal::derive(move || parts().0) set=Callback::new(move |code| {
+                put(AdvancedKind::OnRelease { code, hold_ms: untrack(parts).1 });
+                commit.run(());
+            }) /></label>
+        </div>
+        <Range
+            label="For"
+            value=Signal::derive(move || parts().1 as f64)
+            min=5.0
+            max=Signal::derive(|| 300.0)
+            step=5.0
+            unit="ms"
+            on_input=Callback::new(move |v: f64| put(AdvancedKind::OnRelease { code: untrack(parts).0, hold_ms: v as u16 }))
+            on_change=commit
+        />
+        <p class="hint">{RULES}</p>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_fit_together_and_apply_once() {
+        let base = [W, A, S, D, CTRL, CAPS, SHIFT];
+        let mut slots = vec![AdvancedKey::default(); 10];
+        let mut used = Vec::new();
+        for _ in 0..2 {
+            for p in PRESETS {
+                for (slot, a) in place(p, &base, &slots).unwrap() {
+                    slots[slot as usize] = a;
+                }
+            }
+            used.push(slots.iter().filter(|a| a.kind != AdvancedKind::Empty).count());
+        }
+        // Walk, then run takes over W from Stop on release.
+        assert_eq!(used, [8, 8]);
+        assert!(place(&PRESETS[0], &[W, A, S], &slots).is_none(), "D is missing");
+        assert!(place(&PRESETS[1], &base, &slots[..1]).is_none(), "no room");
     }
 }

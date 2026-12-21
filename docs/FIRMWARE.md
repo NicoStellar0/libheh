@@ -6,7 +6,7 @@ system, and know nothing about your controller:
 | Crate | Job |
 | --- | --- |
 | `heh-protocol` | Answers the page |
-| `heh-core` | Turns samples into key presses |
+| `heh-core` | Turns samples into key presses, and those into keycodes |
 | `heh-fx` | Runs light effects. Turn off its default features |
 
 CI builds them for Cortex-M0+ (RP2040), M4F and M7 (STM32, AT32, GD32), M33 (RP2350) and
@@ -111,17 +111,76 @@ For steady values:
 - Size sensor and magnet so that the bottom stays clear of the converter's limits. The
   calibration page reports clipped keys, but cannot repair them.
 
-These crates end at "this key is pressed". Layers, tap or hold, dynamic keystrokes, toggles,
-macros and the USB keyboard reports are yours; the records in `heh_protocol::types` say how each
-should behave.
+## 3. Type
 
-## 3. Calibrate
+`Output` turns pressed keys into keycodes: layers, tap or hold, dynamic keystrokes, toggles, release
+keys and macros. Tell it where your tables are, then call it after every scan, or once per USB
+report if the controller is slow:
+
+```rust
+use heh_core::{Bindings, Event, Output};
+use heh_protocol::keycode::media;
+use heh_protocol::{AdvancedKey, MacroStep, MACRO_STEPS};
+
+struct Profile<const N: usize> {
+    keymap: [[u16; N]; 4],
+    advanced: [AdvancedKey; 32],
+    macros: [[MacroStep; MACRO_STEPS]; 16],
+}
+
+impl<const N: usize> Bindings for Profile<N> {
+    fn layers(&self) -> u8 {
+        4
+    }
+    fn keycode(&self, layer: u8, key: u8) -> u16 {
+        self.keymap[layer as usize][key as usize]
+    }
+    fn advanced(&self) -> &[AdvancedKey] {
+        &self.advanced
+    }
+    fn macro_step(&self, number: u8, step: usize) -> MacroStep {
+        self.macros.get(number as usize).map_or(MacroStep::End, |m| m[step])
+    }
+}
+
+/// `travel` is `KeyEngine::travel_um` of every key. Returns the 29 bytes of an
+/// n-key rollover report: one bit per usage.
+fn type_out<const N: usize>(
+    output: &mut Output<N>,
+    now_ms: u32,
+    pressed: &[bool; N],
+    travel: &[u16; N],
+    profile: &Profile<N>,
+) -> [u8; 29] {
+    output.update(now_ms, pressed, |k| travel[k], profile, &mut |event| match event {
+        // Media keys go into a consumer report.
+        Event::Down(code) if media::usage(code).is_some() => {}
+        // Next profile, brighter, boot loader and so on.
+        Event::System(_code) => {}
+        _ => {}
+    });
+    let mut report = [0; 29];
+    for usage in 0x04..=0xE7u16 {
+        report[usage as usize / 8] |= (output.is_down(usage) as u8) << (usage % 8);
+    }
+    report
+}
+```
+
+- Send a report whenever it differs from the last one. The USB descriptor and the six-key report
+  for BIOS menus are yours.
+- Set `output.win_lock` from the settings, and call `release_all` when the profile or the
+  connection changes.
+- Macros play one at a time. A key pressed on one layer releases what it pressed, even if the
+  layer has changed since.
+
+## 4. Calibrate
 
 [PROTOCOL.md](PROTOCOL.md#calibration) describes the steps, and `calibrate` in
 [`sim.rs`](../crates/heh-sim/src/sim.rs) is an example. Go back to normal on your own if the page
 goes silent, or the keyboard stays mute.
 
-## 4. Light
+## 5. Light
 
 Effects are stored as source text, and the keyboard runs bytecode. Generate the built-in ones on
 your computer:
@@ -152,7 +211,7 @@ fn draw(code: &[u8], frame: &Frame, leds: &[Led], brightness: u8, out: &mut [u8]
   rate, and run them on the second core.
 - Advance `Frame::t` by `dt * speed_scale(speed)`, so that the speed slider never causes a jump.
 
-## 5. Describe the board
+## 6. Describe the board
 
 Encode a `Descriptor` with your keys, LEDs and layouts once and keep it in flash.
 [`heh87.rs`](../crates/heh-sim/src/heh87.rs) shows a board with six layout options.

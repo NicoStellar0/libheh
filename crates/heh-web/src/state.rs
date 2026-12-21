@@ -1,8 +1,12 @@
 //! Application state and everything that talks to the keyboard.
 
-use crate::link::{self, Link, Usb};
+use crate::{
+    link::{self, Link, Usb},
+    pages::tester::{note, Press},
+};
 use gloo_timers::future::TimeoutFuture;
 use heh_client::{Board, Client, Error, Profile};
+use heh_core::Event;
 use heh_protocol::*;
 use heh_sim::VirtualBoard;
 use leptos::prelude::*;
@@ -19,6 +23,7 @@ pub enum Page {
     Macros,
     Lighting,
     Calibration,
+    Test,
     Layout,
     Settings,
 }
@@ -57,7 +62,9 @@ impl Session {
             Page::Macros => self.caps.macros > 0 && self.has(Features::MACROS),
             Page::Behaviour => {
                 self.caps.advanced_slots > 0
-                    && [Features::SOCD, Features::DKS, Features::MOD_TAP, Features::TOGGLE].iter().any(|f| self.has(*f))
+                    && [Features::SOCD, Features::DKS, Features::MOD_TAP, Features::TOGGLE, Features::ON_RELEASE]
+                        .iter()
+                        .any(|f| self.has(*f))
             }
             _ => true,
         }
@@ -99,6 +106,12 @@ pub struct App {
     pub fx_preview: RwSignal<Option<(Zone, Vec<u8>)>>,
     /// Frame of a running game. Replaces the preview.
     pub game_frame: RwSignal<Option<Vec<[u8; 3]>>>,
+    /// What arrived at the computer while the test page is open.
+    pub presses: RwSignal<Vec<Press>>,
+    /// Start time and table of a running key recording.
+    pub recording: RwSignal<Option<(f64, String)>>,
+    /// Settings and lighting as the keyboard last reported them.
+    reported: StoredValue<Option<(Settings, [Lighting; 2])>>,
     /// Demo only: which LEDs the pretend board has (per key, underglow).
     pub demo_leds: RwSignal<(bool, bool)>,
 }
@@ -131,6 +144,9 @@ impl App {
             layer: RwSignal::new(0),
             fx_preview: RwSignal::new(None),
             game_frame: RwSignal::new(None),
+            presses: RwSignal::new(Vec::new()),
+            recording: RwSignal::new(None),
+            reported: StoredValue::new(None),
             demo_leds: RwSignal::new((true, true)),
         }
     }
@@ -268,6 +284,7 @@ impl App {
         let layout = c.layout().await?;
         let analog = c.analog(caps.keys).await?;
 
+        self.reported.set_value(Some((settings, lighting)));
         self.settings.set(settings);
         self.profile.set(profile);
         self.lighting.set(lighting);
@@ -297,11 +314,30 @@ impl App {
         spawn_local(async move {
             let mut last = now();
             let mut failures = 0;
+            let mut round = 0u32;
             while app.generation.get_value() == generation {
                 if let Some(sim) = app.sim.get_value() {
                     let ms = (now() - last) as u32;
                     last += ms as f64;
-                    sim.borrow_mut().tick(ms);
+                    let mut sim = sim.borrow_mut();
+                    sim.tick(ms);
+                    let events = sim.take_events();
+                    if !events.is_empty() && app.page.get_untracked() == Page::Test {
+                        app.presses.update(|p| {
+                            for (at, e) in events {
+                                let at = at as f64;
+                                match e {
+                                    Event::Down(c) => note(p, c, at, true),
+                                    Event::Up(c) => note(p, c, at, false),
+                                    Event::System(c) => [true, false].into_iter().for_each(|d| note(p, c, at, d)),
+                                }
+                            }
+                        });
+                    }
+                }
+                round += 1;
+                if round % 40 == 0 {
+                    app.follow_keyboard(&client, generation).await;
                 }
                 let keys = app.session.with_untracked(|s| s.as_ref().map_or(0, |s| s.caps.keys));
                 match client.analog(keys).await {
@@ -324,6 +360,39 @@ impl App {
                 TimeoutFuture::new(12).await;
             }
         });
+    }
+
+    /// Keys on the keyboard itself can change profile, lights and Win lock.
+    /// Show that, but never overwrite what is being edited here: only a value
+    /// that differs from the last report is news.
+    async fn follow_keyboard(&self, client: &Handle, generation: u32) {
+        let zones = self.session.with_untracked(|s| s.as_ref().map(|s| s.zones()).unwrap_or_default());
+        let Ok(settings) = client.settings().await else { return };
+        let mut lighting = self.lighting.get_untracked();
+        for zone in zones {
+            let Ok(l) = client.lighting(zone).await else { return };
+            lighting[zone as usize] = l;
+        }
+        if self.generation.get_value() != generation {
+            return;
+        }
+        let old = self.reported.get_value();
+        self.reported.set_value(Some((settings, lighting)));
+        let Some((old_settings, old_lighting)) = old else { return };
+        let mine = self.settings.get_untracked();
+        if settings != old_settings && settings != mine {
+            if settings.profile != mine.profile {
+                let _ = self.load(client).await;
+                return;
+            }
+            self.settings.set(settings);
+        }
+        if lighting != old_lighting && lighting != self.lighting.get_untracked() {
+            self.lighting.set(lighting);
+        }
+        if client.dirty() != self.dirty.get_untracked() {
+            self.dirty.set(client.dirty());
+        }
     }
 
     // ---- requests ------------------------------------------------------
