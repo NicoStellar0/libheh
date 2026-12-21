@@ -23,6 +23,11 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 
+const crc32 = (data) => ~data.reduce((c, b) => {
+  c ^= b;
+  for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+  return c;
+}, -1) >>> 0;
 const nav = (p, name) => p.click(`nav >> text="${name}"`);
 const pages = (p) => p.locator('nav button').allTextContents();
 const saveShown = (p) => p.locator('text="Save to keyboard"').isVisible();
@@ -121,7 +126,7 @@ const tests = {
     assert.equal(await p.locator('.key.fault').count(), 0);
     assert(await saveShown(p));
 
-    await p.fill('input[type=search]', 'jade');
+    await p.fill('input[type=search]', 'jade pro');
     assert.equal(await p.locator('.switch').count(), 1);
     await p.click('.switch button');
     await p.waitForSelector('.switch.picked');
@@ -251,6 +256,143 @@ const tests = {
     assert(await saveShown(p));
   },
 
+  async 'a group lets only the last key count'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Key behaviour');
+    await p.click('text="Add key group"');
+    await p.click('.key:has(.legend:text-is("S"))');
+    await p.waitForSelector('.key.picked:has(.legend:text-is("S")) >> text="3"');
+    await p.waitForSelector('.list >> text="A, D, S"');
+    await shot(p, 'group');
+    const only = async (name) => {
+      await p.waitForFunction((n) => {
+        const down = [...document.querySelectorAll('.key.down .legend')].map((e) => e.textContent);
+        return down.join() === n;
+      }, name);
+    };
+    for (const k of ['A', 'S', 'D']) { await p.keyboard.down(`Key${k}`); await only(k); }
+    await p.keyboard.up('KeyD');
+    await only('S');
+    await p.click('text="Take turns"');
+    const seen = new Set();
+    for (let i = 0; i < 60 && seen.size < 2; i++) {
+      seen.add(await p.evaluate(() => [...document.querySelectorAll('.key.down .legend')].map((e) => e.textContent).join()));
+      await p.waitForTimeout(10);
+    }
+    assert(seen.has('A') && seen.has('S'), [...seen].join(' | '));
+  },
+
+  async 'a macro repeats while its key is held'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Macros');
+    await p.click('text="Add step"');
+    await p.click('text="Until pressed again"');
+    await p.click('text="While the key is held"');
+    await p.waitForSelector('text="1 of 31 steps"');
+    await shot(p, 'repeat');
+    await nav(p, 'Keys');
+    await p.click('#key-16');
+    await p.click('[role=tab]:text-is("Macros")');
+    await p.click('.codes >> text="Macro 1"');
+    await nav(p, 'Test');
+    const box = await p.locator('#key-16').boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.mouse.down();
+    await p.waitForFunction(() => document.querySelectorAll('.presses tbody tr').length >= 5);
+    await p.mouse.up();
+    await p.waitForTimeout(300);
+    const count = await p.locator('.presses tbody tr').first().textContent();
+    await p.waitForTimeout(200);
+    assert.equal(await p.locator('.presses tbody tr').first().textContent(), count, 'still running');
+  },
+
+  async 'keys and lights are painted'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Lighting');
+    await p.click('text="Paint"');
+    await p.click('text="Off"');
+    await p.click('text="All keys"');
+    await p.click('text="Red"');
+    // Drag from A to D.
+    const at = async (k) => { const b = await p.locator(`.key:has(.legend:text-is("${k}"))`).boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+    await p.mouse.move(...(await at('A')));
+    await p.mouse.down();
+    await p.mouse.move(...(await at('D')), { steps: 12 });
+    await p.mouse.up();
+    await p.waitForTimeout(150);
+    const colour = (k) => led(p, `.key:has(.legend:text-is("${k}"))`);
+    for (const k of ['A', 'S', 'D']) assert.match(await colour(k), /^rgb\([1-9]\d+,? 0,? 0\)$/, k);
+    assert.match(await colour('F'), /^rgb\(0,? 0,? 0\)$/);
+    await shot(p, 'paint');
+    await p.click('text="Effects"');
+    await p.waitForSelector('button[aria-pressed=true]:text-is("Painted")');
+    await p.click('.segmented >> text="Underglow"');
+    await p.click('text="Paint"');
+    await p.click('text="Colour all lights"');
+    await p.click('text="Blue"');
+    await p.click('[aria-label="Light 3"]');
+    await p.waitForTimeout(150);
+    assert.match(await led(p, '#glow-2'), /^rgb\(0,? \d+,? [1-9]\d+\)$/);
+    assert.match(await led(p, '#glow-3'), /^rgb\([1-9]\d+,? 0,? 0\)$/);
+    await shot(p, 'paint-underglow');
+  },
+
+  async 'a profile gets a name and travels as a link'(open) {
+    const p = await open({ permissions: ['clipboard-read', 'clipboard-write'] }, '#demo');
+    await p.click('#key-16');
+    await p.click('.codes >> text="F5"');
+    await nav(p, 'Settings');
+    await p.fill('input[maxlength="20"]', 'Shooter');
+    await p.press('input[maxlength="20"]', 'Enter');
+    await p.waitForSelector('.bar option:text-is("Shooter")', { state: 'attached' });
+    await p.click('text="Copy link"');
+    await p.waitForSelector('text="Link copied"');
+    const link = await p.evaluate(() => navigator.clipboard.readText());
+    assert.match(link, /#profile=[\w-]{50,}$/);
+    assert(link.length < 1500, `${link.length} characters`);
+
+    const other = await open({}, new URL(link).hash);
+    await other.waitForSelector('text="Load into this profile"');
+    await shot(other, 'shared');
+    await other.click('text="Load into this profile"');
+    await other.waitForSelector('text="Profile imported"');
+    await nav(other, 'Keys');
+    await other.waitForSelector('#key-16 >> text="F5"');
+    await nav(other, 'Settings');
+    await other.fill('[placeholder="Paste it here"]', link.slice(0, -5));
+    await other.click('text="Load into this profile"');
+    await other.waitForSelector('text=/incomplete or damaged/');
+  },
+
+  async 'firmware is installed, and wrong files are refused'(open) {
+    const p = await open({ hid: [] });
+    await p.waitForSelector('.key');
+    await p.click('text="Connect keyboard"');
+    await nav(p, 'Settings');
+    const image = Buffer.alloc(9000, 0x5a);
+    const file = (board) => {
+      const h = Buffer.alloc(36);
+      h.write('HEHF', 0); h.write(board, 4); h.set([0, 2, 0], 24);
+      h.writeUInt32LE(image.length, 28); h.writeUInt32LE(crc32(image), 32);
+      return { name: 'firmware.heh', mimeType: 'application/octet-stream', buffer: Buffer.concat([h, image]) };
+    };
+    await p.setInputFiles('input[accept=".heh"]', file('HEH65'));
+    await p.waitForSelector('text="This firmware is for HEH65, not for HEH87."');
+    await p.setInputFiles('input[accept=".heh"]', file('HEH87'));
+    await p.waitForSelector('text="Version 0.2.0, 9 KB. Installed is 0.1.0."');
+    await shot(p, 'update');
+    await p.click('text="Install"');
+    await p.waitForSelector('text=/Installing firmware, \\d+ %/');
+    await p.waitForSelector('text=/restarts and then connects again/');
+    assert.equal(await p.locator('.toast.error').count(), 0);
+
+    // The keyboard comes back by itself.
+    await p.waitForSelector('text="Open the demo"');
+    await p.evaluate(() => window.replug());
+    await nav(p, 'Settings');
+    await p.waitForSelector('.facts >> text="0.2.0"');
+  },
+
   async 'the demo hides what a board does not have'(open) {
     const p = await open({}, '#demo');
     const choose = (label) => p.selectOption('.bar select', { label });
@@ -335,6 +477,7 @@ async function fakeHid(page, args) {
     };
     const hid = { ondisconnect: null, onconnect: null, getDevices: async () => [], requestDevice: async () => [device] };
     Object.defineProperty(Navigator.prototype, 'hid', { configurable: true, get: () => hid });
+    window.replug = () => { device.opened = false; hid.getDevices = async () => [device]; hid.onconnect?.({ device }); };
     window.unplug = () => { device.opened = false; hid.ondisconnect?.({ device }); };
   });
   return board;

@@ -3,7 +3,7 @@ use crate::{
     state::{now, use_app},
     ui::{CodeSelect, Segmented},
 };
-use heh_protocol::{keycode, MacroStep, MACRO_STEPS};
+use heh_protocol::{keycode, Features, MacroStep, MACRO_STEPS};
 use leptos::{ev, prelude::*};
 
 #[component]
@@ -19,10 +19,31 @@ pub fn Macros() -> impl IntoView {
         }
         app.profile.with(|p| {
             let all = p.macros.get(which.get() as usize);
-            all.map(|m| m.iter().copied().take_while(|s| *s != MacroStep::End).collect()).unwrap_or_default()
+            all.map(|m| m.iter().copied().take_while(|s| !ends(s)).collect()).unwrap_or_default()
         })
     });
-    let store = move |s: Vec<MacroStep>| app.set_macro(which.get_untracked(), s);
+    // How it repeats is the last entry of the list. `None`: play it once.
+    let repeat = Memo::new(move |_| {
+        app.profile.with(|p| match p.macros.get(which.get() as usize)?.iter().find(|s| ends(s))? {
+            MacroStep::Repeat(n) => Some(*n),
+            _ => None,
+        })
+    });
+    let room = move || MACRO_STEPS - repeat.get().is_some() as usize;
+    let store_with = move |mut s: Vec<MacroStep>, repeat: Option<u16>| {
+        if !s.is_empty() {
+            s.extend(repeat.map(MacroStep::Repeat));
+        }
+        app.set_macro(which.get_untracked(), s);
+    };
+    let store = move |s: Vec<MacroStep>| store_with(s, repeat.get_untracked());
+    let set_repeat = move |r: Option<u16>| {
+        let s = steps.get_untracked();
+        if r.is_some() && s.len() == MACRO_STEPS {
+            return app.fail("Repeating takes the place of one step. Remove a step first.");
+        }
+        store_with(s, r);
+    };
     let edit = move |f: &dyn Fn(&mut Vec<MacroStep>)| {
         let mut s = steps.get_untracked();
         f(&mut s);
@@ -38,10 +59,11 @@ pub fn Macros() -> impl IntoView {
         recording.update(|r| {
             let Some(r) = r else { return };
             let waited = (t - last.get_value()) as u16;
-            if !r.is_empty() && waited > 0 && r.len() < MACRO_STEPS {
+            let room = untrack(room);
+            if !r.is_empty() && waited > 0 && r.len() < room {
                 r.push(MacroStep::DelayMs(waited));
             }
-            if r.len() < MACRO_STEPS {
+            if r.len() < room {
                 r.push(make(usage as u16));
             }
         });
@@ -57,7 +79,7 @@ pub fn Macros() -> impl IntoView {
         match recording.get_untracked() {
             None => recording.set(Some(Vec::new())),
             Some(mut s) => {
-                close_open_keys(&mut s);
+                close_open_keys(&mut s, untrack(room));
                 recording.set(None);
                 store(s);
             }
@@ -67,7 +89,7 @@ pub fn Macros() -> impl IntoView {
             let _ = b.blur();
         }
     };
-    let used = move |n: u8| app.profile.with(|p| p.macros.get(n as usize).is_some_and(|m| m[0] != MacroStep::End));
+    let used = move |n: u8| app.profile.with(|p| p.macros.get(n as usize).is_some_and(|m| !ends(&m[0])));
     let options = move || {
         (0..app.session().caps.macros)
             .map(|n| (n, if used(n) { format!("{} ●", n + 1) } else { format!("{}", n + 1) }))
@@ -79,14 +101,14 @@ pub fn Macros() -> impl IntoView {
             .map(|i| {
                 let step = move || steps.with(|s| s.get(i).copied().unwrap_or(MacroStep::End));
                 let kind = move || match step() {
-                    MacroStep::Tap(_) | MacroStep::End => 0u8,
+                    MacroStep::Tap(_) | MacroStep::End | MacroStep::Repeat(_) => 0u8,
                     MacroStep::Press(_) => 1,
                     MacroStep::Release(_) => 2,
                     MacroStep::DelayMs(_) => 3,
                 };
                 let value = move || match step() {
                     MacroStep::Tap(v) | MacroStep::Press(v) | MacroStep::Release(v) | MacroStep::DelayMs(v) => v,
-                    MacroStep::End => 0,
+                    MacroStep::End | MacroStep::Repeat(_) => 0,
                 };
                 let build = |kind: u8, v: u16| match kind {
                     0 => MacroStep::Tap(v),
@@ -169,16 +191,53 @@ pub fn Macros() -> impl IntoView {
                 </button>
                 <button
                     type="button"
-                    disabled=move || { count.get() >= MACRO_STEPS || recording.get().is_some() }
+                    disabled=move || { count.get() >= room() || recording.get().is_some() }
                     on:click=move |_| edit(&|s| s.push(MacroStep::Tap(0x04)))
                 >
                     "Add step"
                 </button>
                 <p class="hint">
-                    {move || if recording.get().is_some() { "Type now. Pauses are recorded too.".to_string() } else { format!("{} of {MACRO_STEPS} steps", count.get()) }}
+                    {move || if recording.get().is_some() { "Type now. Pauses are recorded too.".to_string() } else { format!("{} of {} steps", count.get(), room()) }}
                 </p>
             </div>
             <ol class="steps" inert=move || recording.get().is_some()>{rows}</ol>
+            <Show when=move || { app.has(Features::MACRO_REPEAT) && count.get() > 0 && recording.get().is_none() }>
+                <div class="tools">
+                    <span>"Play it"</span>
+                    <Segmented
+                        label="Play it"
+                        options=Signal::derive(|| {
+                            ["Once", "While the key is held", "Until pressed again", "Several times"]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, n)| (i as u8, n.to_string()))
+                                .collect()
+                        })
+                        value=Signal::derive(move || repeat.get().map_or(0, |r| r.min(2) as u8 + 1))
+                        set=Callback::new(move |v: u8| set_repeat(v.checked_sub(1).map(u16::from)))
+                    />
+                    <Show when=move || repeat.get().is_some_and(|r| r > 1)>
+                        <label class="ms">
+                            <input
+                                type="number"
+                                min="2"
+                                max="9999"
+                                aria-label="Times"
+                                prop:value=move || repeat.get().unwrap_or(2).to_string()
+                                on:change=move |e| {
+                                    if let Ok(n) = event_target_value(&e).parse::<u16>() {
+                                        set_repeat(Some(n.clamp(2, 9999)));
+                                    }
+                                }
+                            />
+                            "times"
+                        </label>
+                    </Show>
+                </div>
+                <Show when=move || repeat.get().is_some()>
+                    <p class="hint">"Add a wait as the last step to slow it down. Some games forbid repeating macros."</p>
+                </Show>
+            </Show>
             <p class="hint">
                 {move || format!("To use it, assign \"{}\" to a key on the Keys page.", keys::name(keycode::macro_key(which.get())))}
             </p>
@@ -186,9 +245,13 @@ pub fn Macros() -> impl IntoView {
     }
 }
 
+fn ends(step: &MacroStep) -> bool {
+    matches!(step, MacroStep::End | MacroStep::Repeat(_))
+}
+
 /// Release whatever is still held at the end, dropping steps if there is no
 /// room, so that a recording can never leave a key stuck down.
-fn close_open_keys(steps: &mut Vec<MacroStep>) {
+fn close_open_keys(steps: &mut Vec<MacroStep>, room: usize) {
     loop {
         let mut held: Vec<u16> = Vec::new();
         for s in steps.iter() {
@@ -198,7 +261,7 @@ fn close_open_keys(steps: &mut Vec<MacroStep>) {
                 _ => {}
             }
         }
-        if steps.len() + held.len() <= MACRO_STEPS {
+        if steps.len() + held.len() <= room {
             steps.extend(held.into_iter().map(MacroStep::Release));
             return;
         }
@@ -213,12 +276,12 @@ mod tests {
     #[test]
     fn recordings_never_leave_keys_down() {
         let mut s = vec![MacroStep::Press(4), MacroStep::Release(4), MacroStep::Press(5)];
-        close_open_keys(&mut s);
+        close_open_keys(&mut s, MACRO_STEPS);
         assert_eq!(s.last(), Some(&MacroStep::Release(5)));
         assert_eq!(s.len(), 4);
 
         let mut full: Vec<MacroStep> = (0..MACRO_STEPS as u16).map(MacroStep::Press).collect();
-        close_open_keys(&mut full);
+        close_open_keys(&mut full, MACRO_STEPS);
         assert_eq!(full.len(), MACRO_STEPS);
         assert_eq!(full.iter().filter(|s| matches!(s, MacroStep::Release(_))).count(), MACRO_STEPS / 2);
     }

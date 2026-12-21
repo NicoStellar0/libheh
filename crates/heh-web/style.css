@@ -101,7 +101,16 @@ select { max-width: 100%; }
 .colour, .field { display: flex; align-items: center; gap: 0.6rem; }
 .colour input { width: 3rem; height: 2.4rem; padding: 2px; border: 1px solid var(--edge); border-radius: 4px; background: var(--sheet); }
 .field { flex-direction: column; align-items: stretch; gap: 0.2rem; max-width: 30rem; }
+p + .spaced { margin-top: 1rem; }
 progress { width: 100%; height: 0.6rem; accent-color: var(--blue); margin-block: 0.8rem; }
+
+.swatch { gap: 0.5rem; }
+.swatch::before { content: ""; width: 1.1rem; height: 1.1rem; border-radius: 3px; background: var(--led); border: 1px solid var(--edge); }
+.lamps { position: relative; margin: 1.2rem 1rem; border: 1px solid var(--edge); border-radius: 6px; }
+.panel .lamps button {
+  position: absolute; translate: -50% -50%; width: 1.25rem; min-height: 1.25rem; padding: 0; border-radius: 50%;
+  background: var(--led) !important; border: 1px solid var(--edge);
+}
 
 /* ---- keyboard ------------------------------------------------------ */
 
@@ -182,6 +191,7 @@ main > .tools:first-child, .panel > .segmented:first-child { margin-top: 0; }
 .panel { background: var(--sheet); border-radius: 8px; padding: 1.4rem; margin-block: 1.4rem; }
 .panel label.button, .panel button:not(.primary, .danger, [aria-pressed="true"], [aria-checked="true"]), .panel select, .panel input:is([type="text"], [type="search"], [type="number"]) { background-color: var(--alu); }
 .panel :is(.quiet, .list > button, .tabs button):not([aria-pressed="true"]) { background: none !important; }
+.panel .tools > *, .panel .tools > .hint { margin-block: 0; }
 .panel p + .faults { margin-top: 0.8rem; }
 .panel button + .hint { margin-top: 0.6rem; }
 .panel h2:not(:first-child) { margin-top: 2rem; }

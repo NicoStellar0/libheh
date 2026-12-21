@@ -6,8 +6,8 @@ Append an entry to [`switches/switches.json`](switches/switches.json):
 
 ```json
 {
-  "id": 9, "maker": "Maker", "name": "Model", "travel_mm": 3.5,
-  "rest_gauss": 100, "bottom_gauss": 800,
+  "id": 18, "maker": "Maker", "name": "Model", "travel_mm": 3.5,
+  "rest_gauss": 100, "bottom_gauss": 800, "pcb_mm": 1.6,
   "source": "https://page-with-the-specifications"
 }
 ```
@@ -16,6 +16,8 @@ Append an entry to [`switches/switches.json`](switches/switches.json):
 - `travel_mm` is the total travel, not the actuation point.
 - `rest_gauss` and `bottom_gauss` are the flux at the sensor. Leave both out if the
   maker does not publish them; a typical curve is used then.
+- `pcb_mm` is the PCB thickness the flux was measured with, if the maker says so. With several
+  to choose from, take 1.6 mm.
 - `source` must show the numbers you entered.
 
 No time to edit? Use "My switch is not listed" on the Calibration page. It opens a

@@ -12,11 +12,13 @@ pub mod device;
 pub mod keycode;
 pub mod packet;
 pub mod types;
+pub mod update;
 pub mod wire;
 
 pub use device::{handle, Action, Device, Reply};
 pub use packet::*;
 pub use types::*;
+pub use update::{ImageHeader, Receiver};
 pub use wire::{Reader, Wire, Writer};
 
 /// Bumped on incompatible changes only. New blobs and flags do not bump it.

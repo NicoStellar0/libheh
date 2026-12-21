@@ -328,7 +328,12 @@ fn SwitchPicker() -> impl IntoView {
             .into_iter()
             .map(|s| {
                 let id = s.id;
-                let detail = format!("{:.1} mm travel. {}", s.travel_mm, if s.has_flux() { "Curve from published flux." } else { "Typical curve." });
+                let curve = match s.pcb_mm {
+                    Some(t) => format!("Curve from the maker's flux on a {t:.1} mm PCB."),
+                    None if s.has_flux() => "Curve from the maker's flux.".into(),
+                    None => "Typical curve.".into(),
+                };
+                let detail = format!("{:.1} mm travel. {curve}", s.travel_mm);
                 let source = s.source.clone();
                 let title = format!("{} {}", s.maker, s.name);
                 view! {

@@ -60,6 +60,11 @@ wire_enum!(Command {
     StreamFrame = 0x31,
     StreamEnd = 0x32,
     FxCommit = 0x33,
+    /// Announce new firmware, see [`crate::update`].
+    UpdateBegin = 0x40,
+    UpdateWrite = 0x41,
+    /// Check the whole image and restart with it.
+    UpdateFinish = 0x42,
 });
 
 wire_enum!(Status {
@@ -93,6 +98,10 @@ Blob {
     Curve = 6,
     /// `index = slot`. Inactive until `FxCommit` succeeds.
     Fx = 7,
+    /// `index = zone`, three bytes (red, green, blue) per LED.
+    Paint = 8,
+    /// One `Name` per profile.
+    Names = 9,
 });
 
 /// Required payload for `FactoryReset` and `Bootloader`, so that a corrupted or

@@ -39,6 +39,7 @@ fn records_round_trip() {
         AdvancedKind::ModTap { tap: 4, hold: 0xE0, term_ms: 200, hold_on_other: true },
         AdvancedKind::Toggle { code: 0x39, term_ms: 180 },
         AdvancedKind::OnRelease { code: 7, hold_ms: 40 },
+        AdvancedKind::Group { others: [1, 2, 3, NONE, NONE], mode: GroupMode::Turns, turn_ms: 30 },
     ] {
         round(AdvancedKey { layer: 1, key: 7, kind });
     }
@@ -83,4 +84,39 @@ fn documented_test_vectors() {
     assert_eq!(sizes, [10, 24, 12, 8, 24]);
     let sizes = [MacroStep::SIZE, Calibration::SIZE, Curve::SIZE, Analog::SIZE, Lighting::SIZE, KeyShape::SIZE];
     assert_eq!(sizes, [4, 8, 134, 4, 10, 11]);
+}
+
+#[test]
+fn names_are_cut_at_characters() {
+    let long = "Pokój gościnny żółty";
+    let name = Name::new(long);
+    assert!(long.starts_with(name.as_str()) && name.as_str().len() >= Name::SIZE - 1);
+    assert_eq!(Name::default().as_str(), "");
+    round(name);
+    assert_eq!(Name::read(&mut Reader::new(&[0xFF; Name::SIZE])), None);
+}
+
+#[test]
+fn updates_arrive_in_order_and_undamaged() {
+    use heh_protocol::update::*;
+    assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    let data: Vec<u8> = (0..200).collect();
+    let image = ImageHeader { board: Name::new("HEH87"), version: [1, 2, 3], len: 200, crc: crc32(&data) };
+    round(image);
+    assert_eq!(Receiver::new(image, "Other", 1000).err(), Some(Status::Invalid));
+    assert_eq!(Receiver::new(image, "HEH87", 199).err(), Some(Status::OutOfRange));
+
+    let mut r = Receiver::new(image, "HEH87", 200).unwrap();
+    assert_eq!(r.accept(0, &data[..100]), Ok(true));
+    r.written(&data[..100]);
+    assert_eq!(r.accept(0, &data[..100]), Ok(false), "a repeated chunk");
+    assert_eq!(r.accept(150, &data[150..]), Err(Status::Invalid), "a gap");
+    assert_eq!(r.accept(100, &[0; 101]), Err(Status::OutOfRange));
+    assert_eq!(r.accept(u32::MAX, &[0; 9]), Err(Status::OutOfRange));
+    assert_eq!(r.complete(), Err(Status::Invalid), "half of it");
+    let mut damaged = r;
+    damaged.written(&[7; 100]);
+    assert_eq!(damaged.complete(), Err(Status::BadCrc));
+    r.written(&data[100..]);
+    assert_eq!(r.complete(), Ok(()));
 }

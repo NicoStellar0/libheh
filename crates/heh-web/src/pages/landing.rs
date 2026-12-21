@@ -69,15 +69,17 @@ pub fn Landing() -> impl IntoView {
                     <dt>"Actuation"</dt>
                     <dd>"A depth for every key, rapid trigger with separate press and release distances, and continuous mode."</dd>
                     <dt>"Opposing keys"</dt>
-                    <dd>"Snap Tap, Rappy Snappy and four more ways to resolve A and D held together."</dd>
+                    <dd>"Snap Tap, Rappy Snappy and four more ways to resolve A and D held together, and the same for groups of up to six keys."</dd>
                     <dt>"One key, several jobs"</dt>
-                    <dd>"Dynamic keystrokes with four stages, tap or hold, toggles, a key on release, and recorded macros."</dd>
+                    <dd>"Dynamic keystrokes with four stages, tap or hold, toggles, a key on release, and recorded macros that can repeat."</dd>
                     <dt>"Layers"</dt>
                     <dd>"Remap everything on every layer, by clicking or simply by typing the new key."</dd>
                     <dt>"Proof"</dt>
                     <dd>"A test page that shows what arrives at the computer, and a check of how much neighbouring magnets disturb each other."</dd>
                     <dt>"Light"</dt>
-                    <dd>{format!("{} effects for per-key LEDs and underglow, a small language to write your own, plus Snake and Minesweeper on the keys.", BUILTIN.len())}</dd>
+                    <dd>{format!("{} effects for per-key LEDs and underglow, colours painted key by key, a small language to write your own, plus Snake and Minesweeper on the keys.", BUILTIN.len())}</dd>
+                    <dt>"Sharing"</dt>
+                    <dd>"Named profiles, and a link that carries all settings of one. Nothing is uploaded: the link itself holds them."</dd>
                     <dt>"Speed"</dt>
                     <dd>"1, 2, 4 or 8 kHz polling and n-key rollover, as far as the controller allows."</dd>
                     <dt>"Layouts"</dt>

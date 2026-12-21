@@ -6,7 +6,7 @@ mod render;
 pub use render::{Presses, Renderer};
 
 use futures::lock::Mutex;
-use heh_protocol::*;
+use heh_protocol::{update::CHUNK, *};
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -364,6 +364,41 @@ impl<T: Transport> Client<T> {
         self.write_blob(Blob::Fx, slot, 0, code, 1).await?;
         let (len, crc) = ((code.len() as u16).to_le_bytes(), crc16(code).to_le_bytes());
         self.call(Command::FxCommit, &[slot, len[0], len[1], crc[0], crc[1]]).await.map(drop)
+    }
+
+    pub async fn paint(&self, zone: Zone, leds: u8) -> Result<Vec<[u8; 3]>> {
+        let bytes = self.read_blob(Blob::Paint, zone as u8, leds as usize * 3).await?;
+        Ok(bytes.chunks(3).map(|c| [c[0], c[1], c[2]]).collect())
+    }
+
+    /// Store the colours of the given LEDs (sorted) out of a whole table.
+    pub async fn set_paint(&self, zone: Zone, table: &[[u8; 3]], leds: &[u8]) -> Result<()> {
+        for (first, last) in runs(leds) {
+            let Some(part) = table.get(first as usize..=last as usize) else { continue };
+            self.write_blob(Blob::Paint, zone as u8, first as usize * 3, part.as_flattened(), 3).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn names(&self, caps: &Capabilities) -> Result<Vec<Name>> {
+        self.read_table(Blob::Names, 0, caps.profiles as usize).await
+    }
+
+    pub async fn set_name(&self, profile: u8, name: Name) -> Result<()> {
+        self.write_table(Blob::Names, 0, profile as usize, &[name]).await
+    }
+
+    /// Send new firmware. `progress` is called with the bytes sent so far. The
+    /// keyboard checks everything and restarts once this returns.
+    pub async fn install(&self, header: &ImageHeader, image: &[u8], mut progress: impl FnMut(usize)) -> Result<()> {
+        self.set(Command::UpdateBegin, &[], header).await?;
+        for (i, chunk) in image.chunks(CHUNK).enumerate() {
+            let mut payload = ((i * CHUNK) as u32).to_le_bytes().to_vec();
+            payload.extend_from_slice(chunk);
+            self.call(Command::UpdateWrite, &payload).await?;
+            progress(i * CHUNK + chunk.len());
+        }
+        self.call(Command::UpdateFinish, &CONFIRM).await.map(drop)
     }
 
     pub async fn layout(&self) -> Result<Vec<u8>> {

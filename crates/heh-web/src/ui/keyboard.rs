@@ -95,7 +95,13 @@ pub fn Keyboard(
                             if on_key.is_none() { app.sim_press(k, 1.0) }
                         }
                         on:pointerup=move |_| app.sim_press(k, 0.0)
-                        on:pointerleave=move |_| if on_key.is_none() { app.sim_press(k, 0.0) }
+                        on:pointerleave=move |e| {
+                            if on_key.is_none() { app.sim_press(k, 0.0) }
+                            // A drag begins on this key, which no enter event reports.
+                            if e.buttons() & 1 != 0 {
+                                if let Some(f) = on_drag { f.run(k) }
+                            }
+                        }
                         on:pointerenter=move |e| {
                             if e.buttons() & 1 != 0 {
                                 if let Some(f) = on_drag { f.run(k) }
@@ -175,10 +181,15 @@ impl Painter {
         for zone in session.zones() {
             let mut light = lighting[zone as usize];
             let mut code = Vec::new();
+            if app.painting.get_untracked() == Some(zone) {
+                (light.on, light.effect) = (true, PAINTED);
+            }
             if let Some((z, c)) = &preview {
                 if *z == zone {
                     (light.on, light.effect, code) = (true, 0xFF, c.clone());
                 }
+            } else if light.effect == PAINTED {
+                code = app.paint.with_untracked(|p| p[zone as usize].as_flattened().to_vec());
             } else if light.effect >= CUSTOM_EFFECT {
                 let slot = (light.effect - CUSTOM_EFFECT) as usize;
                 code = app.fx.with_untracked(|f| f.get(slot).cloned().unwrap_or_default());

@@ -116,3 +116,53 @@ fn renderer_reacts_to_presses_and_respects_the_budget() {
     let frame = draw(&keys, &white, 400);
     assert!(heh_fx::current_ma(frame.as_flattened(), 12) <= 400);
 }
+
+#[test]
+fn paint_and_names() {
+    let c = client(3);
+    block_on(async {
+        let caps = c.capabilities().await.unwrap();
+        let mut table = c.paint(Zone::PerKey, caps.per_key_leds).await.unwrap();
+        for led in [0usize, 1, 2, 96] {
+            table[led] = [led as u8, 20, 30];
+        }
+        c.set_paint(Zone::PerKey, &table, &[0, 1, 2, 96]).await.unwrap();
+        assert_eq!(c.paint(Zone::PerKey, caps.per_key_leds).await.unwrap(), table);
+        let light = Lighting { on: true, effect: PAINTED, brightness: 255, ..Default::default() };
+        c.set_lighting(Zone::PerKey, &light).await.unwrap();
+
+        let board = c.board(&caps).await.unwrap();
+        let draw = |light: &Lighting| {
+            let flat = table.as_flattened();
+            let full = |_: usize| 4000;
+            let presses = Presses::default();
+            Renderer::default().render(0.01, Zone::PerKey, light, flat, &board, &[0; 8], &[], &full, &presses, u32::MAX)
+        };
+        assert_eq!(draw(&light)[1], [1, 20, 30]);
+        assert_eq!(draw(&Lighting { on: false, ..light })[1], [0; 3]);
+
+        c.set_name(2, Name::new("Games")).await.unwrap();
+        let names = c.names(&caps).await.unwrap();
+        assert_eq!(names.iter().map(Name::as_str).collect::<Vec<_>>(), ["", "", "Games", ""]);
+    });
+}
+
+#[test]
+fn firmware_is_installed_over_a_bad_cable() {
+    let image: Vec<u8> = (0..5000u32).map(|i| (i * 7) as u8).collect();
+    let crc = heh_protocol::update::crc32(&image);
+    let header = ImageHeader { board: Name::new("HEH87"), version: [0, 9, 0], len: 5000, crc };
+    let c = client(3);
+    block_on(async {
+        let mut seen = Vec::new();
+        c.install(&header, &image, |n| seen.push(n)).await.unwrap();
+        assert_eq!((seen.is_sorted(), seen.last()), (true, Some(&5000)));
+        assert_eq!(c.hello().await.unwrap().firmware, [0, 9, 0]);
+
+        let wrong = ImageHeader { crc: crc ^ 1, version: [1, 0, 0], ..header };
+        assert!(c.install(&wrong, &image, |_| ()).await.is_err());
+        let other = ImageHeader { board: Name::new("Other"), ..header };
+        assert_eq!(c.install(&other, &image, |_| ()).await, Err(Error::Refused(Command::UpdateBegin, Status::Invalid)));
+        assert_eq!(c.hello().await.unwrap().firmware, [0, 9, 0]);
+    });
+}

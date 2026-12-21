@@ -1,3 +1,4 @@
+use super::{share::Share, update::Update};
 use crate::{
     state::use_app,
     ui::{Range, Segmented, Toggle},
@@ -26,7 +27,7 @@ struct File {
 const WIN_LOCK_HELP: &str = "To switch this while playing, assign \"Win lock\" to a key on the Keys page.";
 const FORMAT: &str = "heh-profile";
 
-fn pack<T: Wire>(items: &[T]) -> Vec<Vec<u8>> {
+pub fn pack<T: Wire>(items: &[T]) -> Vec<Vec<u8>> {
     items
         .iter()
         .map(|i| {
@@ -243,6 +244,17 @@ pub fn Settings() -> impl IntoView {
             </div>
             <div>
                 <h2>"This profile"</h2>
+                <Show when=move || app.has(Features::NAMES)>
+                    <label class="row">
+                        "Name"
+                        <input
+                            type="text"
+                            maxlength=Name::SIZE
+                            prop:value=move || app.profile_name(app.settings.get().profile).unwrap_or_default()
+                            on:change=move |e| app.set_name(&event_target_value(&e))
+                        />
+                    </label>
+                </Show>
                 <div class="tools">
                     <button
                         type="button"
@@ -263,8 +275,12 @@ pub fn Settings() -> impl IntoView {
                     </label>
                 </div>
                 <p class="hint">"Keys, actuation, key behaviour and macros as a file."</p>
+                <Share />
                 <h2>"Keyboard"</h2>
                 <dl class="facts">{facts}</dl>
+                <Show when=move || app.has(Features::UPDATE)>
+                    <Update />
+                </Show>
                 <Show when=move || app.has(Features::BOOTLOADER) && !app.is_demo()>
                     <button
                         type="button"

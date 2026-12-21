@@ -121,6 +121,16 @@ Features: u32 {
     CURVES = 12,
     /// [`AdvancedKind::OnRelease`].
     ON_RELEASE = 13,
+    /// [`AdvancedKind::Group`].
+    GROUPS = 14,
+    /// [`MacroStep::Repeat`].
+    MACRO_REPEAT = 15,
+    /// A colour of its own for every LED, see [`PAINTED`].
+    PAINT = 16,
+    /// Profile names.
+    NAMES = 17,
+    /// New firmware over this protocol, see [`crate::update`].
+    UPDATE = 18,
 });
 
 flags!(PollingRates: u8 {
@@ -325,6 +335,26 @@ SocdMode {
     Deeper = 5,
 });
 
+wire_enum!(
+/// Which keys of a group may be down while several are held.
+GroupMode {
+    /// Only the most recent press.
+    Last = 0,
+    /// Only the oldest press.
+    First = 1,
+    /// Only the one listed first.
+    Listed = 2,
+    /// Only the deepest.
+    Deepest = 3,
+    /// The two most recent.
+    LastTwo = 4,
+    /// One after the other, over and over.
+    Turns = 5,
+});
+
+/// Keys in a group, including the one the slot is bound to.
+pub const GROUP_KEYS: usize = 6;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum AdvancedKind {
     #[default]
@@ -350,6 +380,22 @@ pub enum AdvancedKind {
     Toggle { code: u16, term_ms: u16 },
     /// The key itself while held, then another one for a moment after letting go.
     OnRelease { code: u16, hold_ms: u16 },
+    /// Up to six keys that limit each other. The key of the slot comes first,
+    /// unused places are [`NONE`].
+    Group {
+        others: [u8; GROUP_KEYS - 1],
+        mode: GroupMode,
+        /// How long each key stays down in [`GroupMode::Turns`].
+        turn_ms: u16,
+    },
+}
+
+impl AdvancedKind {
+    /// Decides which physical keys count, before any keycode is looked up, and
+    /// so applies on every layer.
+    pub fn limits_keys(&self) -> bool {
+        matches!(self, AdvancedKind::Socd { .. } | AdvancedKind::Group { .. })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -395,6 +441,12 @@ impl Wire for AdvancedKey {
                 b.u16(hold_ms);
                 5
             }
+            AdvancedKind::Group { others, mode, turn_ms } => {
+                b.bytes(&others);
+                b.u8(mode as u8);
+                b.u16(turn_ms);
+                6
+            }
         };
         w.bytes(&[tag, self.layer, self.key, 0]);
         w.bytes(&body);
@@ -413,6 +465,11 @@ impl Wire for AdvancedKey {
             3 => AdvancedKind::ModTap { tap: b.u16()?, hold: b.u16()?, term_ms: b.u16()?, hold_on_other: b.bool()? },
             4 => AdvancedKind::Toggle { code: b.u16()?, term_ms: b.u16()? },
             5 => AdvancedKind::OnRelease { code: b.u16()?, hold_ms: b.u16()? },
+            6 => AdvancedKind::Group {
+                others: b.bytes(GROUP_KEYS - 1)?.try_into().ok()?,
+                mode: GroupMode::from_u8(b.u8()?)?,
+                turn_ms: b.u16()?,
+            },
             _ => return None,
         };
         Some(Self { layer, key, kind })
@@ -427,6 +484,9 @@ pub enum MacroStep {
     Press(u16),
     Release(u16),
     DelayMs(u16),
+    /// Start again from the first step. 0: while the key is held, 1: until the
+    /// macro is triggered again, otherwise: until it has played this many times.
+    Repeat(u16),
 }
 
 impl Wire for MacroStep {
@@ -438,6 +498,7 @@ impl Wire for MacroStep {
             MacroStep::Press(v) => (2, v),
             MacroStep::Release(v) => (3, v),
             MacroStep::DelayMs(v) => (4, v),
+            MacroStep::Repeat(v) => (5, v),
         };
         w.u8(k);
         w.u8(0);
@@ -451,6 +512,7 @@ impl Wire for MacroStep {
             2 => MacroStep::Press(v),
             3 => MacroStep::Release(v),
             4 => MacroStep::DelayMs(v),
+            5 => MacroStep::Repeat(v),
             _ => return None,
         })
     }
@@ -582,6 +644,41 @@ wire_enum!(Zone { PerKey = 0, Underglow = 1 });
 
 /// Effect ids from here on select the uploaded program `id - CUSTOM_EFFECT`.
 pub const CUSTOM_EFFECT: u8 = 0xF0;
+/// Effect id that shows [`crate::Blob::Paint`].
+pub const PAINTED: u8 = 0xEF;
+
+/// Profile name: UTF-8, padded with zeros.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Name(pub [u8; Name::SIZE]);
+
+impl Name {
+    /// Cuts off what does not fit, never in the middle of a character.
+    pub fn new(text: &str) -> Self {
+        let mut n = text.len().min(Self::SIZE);
+        while !text.is_char_boundary(n) {
+            n -= 1;
+        }
+        let mut name = [0; Self::SIZE];
+        name[..n].copy_from_slice(&text.as_bytes()[..n]);
+        Self(name)
+    }
+    pub fn as_str(&self) -> &str {
+        let n = self.0.iter().position(|b| *b == 0).unwrap_or(Self::SIZE);
+        core::str::from_utf8(&self.0[..n]).unwrap_or("")
+    }
+}
+
+impl Wire for Name {
+    const SIZE: usize = 20;
+    fn write(&self, w: &mut Writer) {
+        w.bytes(&self.0);
+    }
+    fn read(r: &mut Reader) -> Option<Self> {
+        let name = Self(r.bytes(Self::SIZE)?.try_into().ok()?);
+        core::str::from_utf8(&name.0).ok()?;
+        Some(name)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Hsv {

@@ -39,6 +39,7 @@ fn on_report(keyboard: &mut impl Device, report: &[u8; PACKET], send: impl FnOnc
         Action::None => {}
         Action::Reboot => { /* wait until the reply is out, then reset */ }
         Action::Bootloader => { /* the same, into the bootloader */ }
+        Action::Install => { /* the same, let the boot loader copy the new image, see part 7 */ }
     }
 }
 ```
@@ -56,19 +57,21 @@ fn on_report(keyboard: &mut impl Device, report: &[u8; PACKET], send: impl FnOnc
 Per key, on every scan:
 
 ```rust
-use heh_core::{KeyEngine, Socd};
-use heh_protocol::{Actuation, AdvancedKey, AdvancedKind, Calibration, Curve, Settings};
+use heh_core::{Group, KeyEngine, Socd};
+use heh_protocol::{Actuation, AdvancedKey, AdvancedKind, Calibration, Curve, Settings, GROUP_KEYS, NONE};
 
 const ADC_BITS: u32 = 12;
 
 struct Keys<const N: usize, const SLOTS: usize> {
     engines: [KeyEngine; N],
     socd: [Socd; SLOTS],
+    groups: [Group; SLOTS],
 }
 
 impl<const N: usize, const SLOTS: usize> Keys<N, SLOTS> {
     fn scan(
         &mut self,
+        now_ms: u32,
         adc: &[u16; N],
         mounted: &[bool; N],
         calibration: &[Calibration; N],
@@ -91,6 +94,19 @@ impl<const N: usize, const SLOTS: usize> Keys<N, SLOTS> {
                 let depth = pair.map(|k| self.engines[k].travel_um());
                 let out = state.update(held, depth, mode, both_um);
                 (pressed[pair[0]], pressed[pair[1]]) = (out[0], out[1]);
+            }
+        }
+        for (slot, state) in advanced.iter().zip(&mut self.groups) {
+            if let AdvancedKind::Group { others, mode, turn_ms } = slot.kind {
+                let mut keys = [slot.key; GROUP_KEYS];
+                keys[1..].copy_from_slice(&others);
+                let engine = |k: u8| self.engines.get(k as usize).filter(|_| k != NONE);
+                let held = keys.map(|k| engine(k).is_some_and(|e| e.pressed()));
+                let depth = keys.map(|k| engine(k).map_or(0, |e| e.travel_um()));
+                let allowed = state.update(now_ms, held, depth, mode, turn_ms);
+                for (k, on) in keys.into_iter().zip(allowed).filter(|(k, _)| *k != NONE) {
+                    pressed[k as usize] &= on;
+                }
             }
         }
         // Positions without a switch in the chosen layout never type.
@@ -171,7 +187,7 @@ fn type_out<const N: usize>(
   for BIOS menus are yours.
 - Set `output.win_lock` from the settings, and call `release_all` when the profile or the
   connection changes.
-- Macros play one at a time. A key pressed on one layer releases what it pressed, even if the
+- Macros play one at a time, repeating ones included. A key pressed on one layer releases what it pressed, even if the
   layer has changed since.
 
 ## 4. Calibrate
@@ -209,9 +225,37 @@ fn draw(code: &[u8], frame: &Frame, leds: &[Led], brightness: u8, out: &mut [u8]
   USB and the board's 1.5 A fuse allow. Set the budget below what your board can take.
 - Effects use `f32`. Without a floating-point unit (RP2040) they are slow: measure, lower the frame
   rate, and run them on the second core.
+- The effect `PAINTED` needs no program: scale the stored colours by the brightness.
 - Advance `Frame::t` by `dt * speed_scale(speed)`, so that the speed slider never causes a jump.
 
 ## 6. Describe the board
 
 Encode a `Descriptor` with your keys, LEDs and layouts once and keep it in flash.
 [`heh87.rs`](../crates/heh-sim/src/heh87.rs) shows a board with six layout options.
+
+## 7. Take updates
+
+With `Features::UPDATE` the page installs new firmware over the same connection. It needs no driver
+and works on every controller, but you need room for a second image and a boot loader:
+
+1. `update_begin`: create a `Receiver` with the header, your board name and the room you have.
+2. `update_write`: ask `accept` whether the chunk is new, store it in the spare half of flash or in
+   an external chip, then call `written`. Erase as you go, and answer within 250 ms: the page asks
+   three times and then gives up. A question may arrive twice.
+3. `update_finish`: ask `complete`, then read the image back and compare its CRC-32 too. Mark it as
+   ready. Keep answering for a moment after the reply, in case it got lost, then restart.
+4. The boot loader finds the mark, checks the CRC-32 again, copies the image and removes the mark
+   last. If the power fails, it starts over at the next boot.
+
+Keep the boot loader small and never replace it this way. Make a file for the page with:
+
+```bash
+cargo run -p heh-protocol --example image -- HEH87 1.2.0 firmware.bin firmware.heh
+```
+
+Images are not signed. Anything on the computer that may talk to the keyboard can replace its
+firmware, so check a signature in step 3 if your users need that protection.
+
+On the HEH87, the W25Q128 flash chip has plenty of room for the second image. The first firmware has
+to go in through the SWD header. The board uses the USB pins PB14 and PB15, and we found no sign that
+the boot loader inside the STM32F723 listens there.

@@ -3,7 +3,7 @@
 
 use crate::Board;
 use heh_fx::{compile, limit_current, speed_scale, to_rgb8, Frame, Led, Press, Program, BUILTIN};
-use heh_protocol::{Analog, Hsv, Lighting, Zone, CUSTOM_EFFECT, NONE};
+use heh_protocol::{Analog, Hsv, Lighting, Zone, CUSTOM_EFFECT, NONE, PAINTED};
 
 /// Press history that reactive effects look at.
 #[derive(Clone, Debug, Default)]
@@ -64,7 +64,8 @@ impl Renderer {
         self.loaded = Some(key);
     }
 
-    /// Colours indexed by LED number. `travel_um` is the full travel per key.
+    /// Colours indexed by LED number. `custom` is the bytecode of an own effect,
+    /// or the painted colours, three bytes per LED. `travel_um` is the full travel per key.
     #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
@@ -120,10 +121,18 @@ impl Renderer {
                 .collect(),
         };
         let mut out = vec![[0u8; 3]; leds.iter().map(|(i, _)| i + 1).max().unwrap_or(0)];
-        let Ok(program) = Program::load(&self.code) else { return out };
         if !light.on {
             return out;
         }
+        if light.effect == PAINTED {
+            for (i, _) in &leds {
+                let c = custom.as_chunks::<3>().0.get(*i).copied().unwrap_or_default();
+                out[*i] = to_rgb8(c.map(|v| v as f32 / 255.0), light.brightness);
+            }
+            limit_current(out.as_flattened_mut(), MA_PER_CHANNEL, budget_ma);
+            return out;
+        }
+        let Ok(program) = Program::load(&self.code) else { return out };
         let frame = Frame {
             t: self.phase,
             count: leds.len() as f32,

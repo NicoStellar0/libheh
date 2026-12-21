@@ -208,3 +208,26 @@ fn neighbours_feel_a_key_but_do_not_move() {
     assert!((30.0..120.0).contains(&moved), "{moved}");
     assert_eq!(b.analog(17).unwrap().travel_um, 0);
 }
+
+#[test]
+fn a_group_on_the_board() {
+    let mut b = VirtualBoard::new();
+    let store = |b: &mut VirtualBoard, others| {
+        let slot = AdvancedKey {
+            layer: 0,
+            key: 16,
+            kind: AdvancedKind::Group { others, mode: GroupMode::LastTwo, turn_ms: 30 },
+        };
+        let mut data = vec![0; AdvancedKey::SIZE];
+        slot.write(&mut Writer::new(&mut data));
+        b.write_blob(Blob::Advanced, 0, 0, &data)
+    };
+    assert_eq!(store(&mut b, [17, 17, NONE, NONE, NONE]), Err(Status::Invalid), "twice the same key");
+    assert_eq!(store(&mut b, [17, 97, NONE, NONE, NONE]), Err(Status::Invalid), "no such key");
+    store(&mut b, [17, 18, NONE, NONE, NONE]).unwrap();
+    for k in [16, 17, 18, 19] {
+        b.press(k, 1.0);
+        b.tick(200);
+    }
+    assert_eq!([16, 17, 18, 19].map(|k| b.analog(k).unwrap().pressed), [false, true, true, true]);
+}

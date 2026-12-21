@@ -14,14 +14,16 @@ keyboard, open the demo: it runs the firmware libraries against a simulated HEH8
 - Guided calibration that finds weak, clipped and noisy sensors, and shows the
   real precision of each key.
 - A [switch list](switches/switches.json) with a magnet curve per model.
-- Opposing keys (Snap Tap, Rappy Snappy and four other SOCD modes), dynamic
-  keystrokes, tap or hold, toggles, a key on release, macros. Ready-made sets for
-  the common ones.
+- Opposing keys (Snap Tap, Rappy Snappy and four other SOCD modes), groups of up to
+  six keys, dynamic keystrokes, tap or hold, toggles, a key on release, macros that
+  can repeat. Ready-made sets for the common ones.
 - A test page that shows what arrives at the computer and records single keys, and
   a check of how much neighbouring magnets disturb each other.
-- Remapping on every layer, by clicking or typing. Profiles, import, export.
-- 39 effects for per-key LEDs and underglow, [a small language](docs/EFFECTS.md)
+- Remapping on every layer, by clicking or typing. Named profiles, import,
+  export, and links that carry a whole profile without any server.
+- 39 effects for per-key LEDs and underglow, colours painted key by key, [a small language](docs/EFFECTS.md)
   for your own, and Snake and Minesweeper on the keys.
+- Firmware updates from the page, on any controller.
 - 1, 2, 4 and 8 kHz polling, n-key rollover, layouts: all as far as the firmware
   offers them.
 
@@ -30,8 +32,9 @@ keyboard, open the demo: it runs the firmware libraries against a simulated HEH8
 - The web app and the libraries work and are tested against the simulator. They
   have **not been tried on a physical keyboard yet**.
 - There is no HEH87 firmware here yet, only the libraries it needs.
-- Only the two Gateron KS-20 curves use published flux values. The other switches
-  use a typical curve until somebody measures them.
+- 12 of the 17 listed switches use flux values that their maker publishes, most of
+  them measured on a 1.2 mm PCB. The others use a typical curve until somebody
+  measures them.
 
 WebHID exists in Chromium browsers (Chrome, Edge, Opera). In Firefox and Safari
 only the demo works.

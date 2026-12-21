@@ -44,6 +44,9 @@ pub struct Session {
     pub board: Board,
 }
 
+const BEHAVIOURS: [Features; 6] =
+    [Features::SOCD, Features::DKS, Features::MOD_TAP, Features::TOGGLE, Features::ON_RELEASE, Features::GROUPS];
+
 impl Session {
     pub fn has(&self, f: Features) -> bool {
         self.caps.features.has(f)
@@ -60,12 +63,7 @@ impl Session {
             Page::Lighting => !self.zones().is_empty(),
             Page::Layout => !self.board.groups.is_empty(),
             Page::Macros => self.caps.macros > 0 && self.has(Features::MACROS),
-            Page::Behaviour => {
-                self.caps.advanced_slots > 0
-                    && [Features::SOCD, Features::DKS, Features::MOD_TAP, Features::TOGGLE, Features::ON_RELEASE]
-                        .iter()
-                        .any(|f| self.has(*f))
-            }
+            Page::Behaviour => self.caps.advanced_slots > 0 && BEHAVIOURS.iter().any(|f| self.has(*f)),
             _ => true,
         }
     }
@@ -104,6 +102,16 @@ pub struct App {
     pub layer: RwSignal<u8>,
     /// Program shown in the preview instead of the stored effect.
     pub fx_preview: RwSignal<Option<(Zone, Vec<u8>)>>,
+    /// Colours painted by hand, per zone and LED.
+    pub paint: RwSignal<[Vec<[u8; 3]>; 2]>,
+    /// Zone that shows its painted colours whatever its effect is.
+    pub painting: RwSignal<Option<Zone>>,
+    /// Profile names, empty without `Features::NAMES`.
+    pub names: RwSignal<Vec<Name>>,
+    /// Settings that came with a link and wait to be loaded.
+    pub shared: RwSignal<String>,
+    /// Share of a firmware image that has been sent.
+    pub updating: RwSignal<Option<f64>>,
     /// Frame of a running game. Replaces the preview.
     pub game_frame: RwSignal<Option<Vec<[u8; 3]>>>,
     /// What arrived at the computer while the test page is open.
@@ -143,6 +151,11 @@ impl App {
             selection: RwSignal::new(Vec::new()),
             layer: RwSignal::new(0),
             fx_preview: RwSignal::new(None),
+            paint: RwSignal::new(Default::default()),
+            painting: RwSignal::new(None),
+            names: RwSignal::new(Vec::new()),
+            shared: RwSignal::new(String::new()),
+            updating: RwSignal::new(None),
             game_frame: RwSignal::new(None),
             presses: RwSignal::new(Vec::new()),
             recording: RwSignal::new(None),
@@ -169,6 +182,10 @@ impl App {
     }
     pub fn max_travel(&self) -> u16 {
         self.curves.with(|c| c.first().map_or(4000, |c| c.travel_um))
+    }
+
+    pub fn profile_name(&self, profile: u8) -> Option<String> {
+        self.names.with(|n| n.get(profile as usize).map(|n| n.as_str().trim().to_owned()).filter(|n| !n.is_empty()))
     }
 
     pub fn say(&self, text: impl Into<String>) {
@@ -225,7 +242,10 @@ impl App {
         // Free the device first in case it is the one already in use.
         self.client.set_value(None);
         match Usb::open(device).await {
-            Ok(usb) => self.attach(Link::Usb(usb), None, LinkState::Usb, Page::Keys).await,
+            Ok(usb) => {
+                let page = if self.shared.with_untracked(|s| s.is_empty()) { Page::Keys } else { Page::Settings };
+                self.attach(Link::Usb(usb), None, LinkState::Usb, page).await
+            }
             Err(e) => {
                 self.fail(e);
                 self.disconnect();
@@ -239,6 +259,7 @@ impl App {
         let client = Rc::new(Client::new(link));
         self.game_frame.set(None);
         self.fx_preview.set(None);
+        self.painting.set(None);
         self.selection.set(Vec::new());
         self.layer.set(0);
         let loaded = self.load(&client).await;
@@ -267,11 +288,16 @@ impl App {
         let settings = c.settings().await?;
         let profile = c.profile(&caps, settings.profile).await?;
         let mut lighting = [Lighting::default(); 2];
+        let mut paint: [Vec<[u8; 3]>; 2] = Default::default();
         for (zone, leds) in [(Zone::PerKey, caps.per_key_leds), (Zone::Underglow, caps.underglow_leds)] {
             if leds > 0 {
                 lighting[zone as usize] = c.lighting(zone).await?;
+                if caps.features.has(Features::PAINT) {
+                    paint[zone as usize] = c.paint(zone, leds).await?;
+                }
             }
         }
+        let names = if caps.features.has(Features::NAMES) { c.names(&caps).await? } else { Vec::new() };
         let mut fx = Vec::new();
         for slot in 0..caps.fx_slots {
             fx.push(c.fx(slot, caps.fx_max_len as usize).await?);
@@ -289,6 +315,8 @@ impl App {
         self.profile.set(profile);
         self.lighting.set(lighting);
         self.fx.set(fx);
+        self.paint.set(paint);
+        self.names.set(names);
         self.calibration.set(calibration);
         self.curves.set(curves);
         self.layout.set(layout);
@@ -316,6 +344,11 @@ impl App {
             let mut failures = 0;
             let mut round = 0u32;
             while app.generation.get_value() == generation {
+                if app.updating.with_untracked(|u| u.is_some()) {
+                    // Leave the cable to the new firmware.
+                    TimeoutFuture::new(100).await;
+                    continue;
+                }
                 if let Some(sim) = app.sim.get_value() {
                     let ms = (now() - last) as u32;
                     last += ms as f64;
@@ -519,6 +552,64 @@ impl App {
     pub fn send_lighting(&self, zone: Zone) {
         let l = self.lighting.get_untracked()[zone as usize];
         self.send(move |c| async move { c.set_lighting(zone, &l).await });
+    }
+
+    pub fn show_effect(&self, zone: Zone, effect: u8) {
+        self.edit_lighting(zone, |l| (l.effect, l.on) = (effect, true));
+        self.send_lighting(zone);
+    }
+
+    /// Give LEDs (sorted) one colour.
+    pub fn paint_leds(&self, zone: Zone, leds: Vec<u8>, colour: [u8; 3]) {
+        let z = zone as usize;
+        if self.paint.with_untracked(|p| leds.iter().any(|l| p[z].get(*l as usize).is_some_and(|c| *c != colour))) {
+            self.paint.update(|p| {
+                leds.iter().for_each(|l| {
+                    if let Some(c) = p[z].get_mut(*l as usize) {
+                        *c = colour;
+                    }
+                })
+            });
+            let table = self.paint.with_untracked(|p| p[z].clone());
+            self.send(move |c| async move { c.set_paint(zone, &table, &leds).await });
+        }
+        let light = self.lighting.get_untracked()[z];
+        if light.effect != PAINTED || !light.on {
+            self.show_effect(zone, PAINTED);
+        }
+    }
+
+    pub fn set_name(&self, text: &str) {
+        let (p, name) = (self.active_profile(), Name::new(text.trim()));
+        self.names.update(|n| {
+            if let Some(n) = n.get_mut(p as usize) {
+                *n = name;
+            }
+        });
+        self.send(move |c| async move { c.set_name(p, name).await });
+    }
+
+    /// Send new firmware. The keyboard checks it and restarts.
+    pub fn install(&self, header: ImageHeader, image: Vec<u8>) {
+        let app = *self;
+        let Some(client) = self.client() else { return };
+        self.updating.set(Some(0.0));
+        spawn_local(async move {
+            let sent = |n: usize| app.updating.set(Some(n as f64 / image.len() as f64));
+            let result = client.install(&header, &image, sent).await;
+            app.updating.set(None);
+            match result {
+                Ok(()) if matches!(client.transport(), Link::Sim(_)) => {
+                    let _ = app.load(&client).await;
+                    app.say("Installed on the simulated board. A real one restarts now.");
+                }
+                Ok(()) => {
+                    app.say("Installed. The keyboard restarts and then connects again.");
+                    app.disconnect();
+                }
+                Err(e) => app.fail(format!("{e} The firmware was not changed.")),
+            }
+        });
     }
 
     pub fn upload_fx(&self, zone: Zone, slot: u8, code: Vec<u8>) {

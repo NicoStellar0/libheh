@@ -2,6 +2,7 @@
 
 use crate::packet::*;
 use crate::types::*;
+use crate::update::ImageHeader;
 use crate::wire::{Reader, Wire, Writer};
 
 /// Work the firmware must do *after* the reply has been sent.
@@ -10,6 +11,8 @@ pub enum Action {
     None,
     Reboot,
     Bootloader,
+    /// Restart with the image that [`Device::update_finish`] has accepted.
+    Install,
 }
 
 pub struct Reply {
@@ -47,6 +50,19 @@ pub trait Device {
     fn stream(&mut self, on: bool) -> Res;
     /// `rgb` is a multiple of three bytes long.
     fn stream_frame(&mut self, zone: Zone, first: u8, rgb: &[u8]) -> Res;
+
+    /// The next three are only needed with [`Features::UPDATE`]. See
+    /// [`crate::update`] for a [`Receiver`](crate::Receiver) that does the
+    /// bookkeeping.
+    fn update_begin(&mut self, _image: ImageHeader) -> Res {
+        Err(Status::Unsupported)
+    }
+    fn update_write(&mut self, _offset: u32, _data: &[u8]) -> Res {
+        Err(Status::Unsupported)
+    }
+    fn update_finish(&mut self) -> Res {
+        Err(Status::Unsupported)
+    }
 
     fn dirty(&self) -> bool;
     fn save(&mut self) -> Res;
@@ -168,6 +184,17 @@ fn dispatch<D: Device>(dev: &mut D, p: &Packet, out: &mut [u8], action: &mut Act
         Command::FxCommit => {
             let (slot, len, crc) = (r.u8().ok_or(SHORT)?, r.u16().ok_or(SHORT)?, r.u16().ok_or(SHORT)?);
             dev.commit_fx(slot, len, crc)?;
+        }
+        Command::UpdateBegin => dev.update_begin(ImageHeader::read(r).ok_or(Status::Invalid)?)?,
+        Command::UpdateWrite => {
+            let offset = r.u32().ok_or(SHORT)?;
+            let n = r.remaining();
+            dev.update_write(offset, r.bytes(n).ok_or(SHORT)?)?;
+        }
+        Command::UpdateFinish => {
+            confirmed(p)?;
+            dev.update_finish()?;
+            *action = Action::Install;
         }
     }
     Ok(0)

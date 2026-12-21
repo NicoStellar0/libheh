@@ -1,4 +1,4 @@
-use super::games::Games;
+use super::{games::Games, paint::Paint};
 use crate::{
     config::REPOSITORY,
     state::use_app,
@@ -11,6 +11,7 @@ use leptos::prelude::*;
 #[derive(Clone, Copy, PartialEq)]
 enum Tab {
     Effects,
+    Paint,
     Editor,
     Games,
 }
@@ -31,7 +32,17 @@ pub fn Lighting() -> impl IntoView {
     });
     let tab = RwSignal::new(Tab::Effects);
     let games = move || app.has(Features::LED_STREAM) && app.session().caps.per_key_leds > 0;
-    on_cleanup(move || app.fx_preview.set(None));
+    let colour = RwSignal::new([255, 90, 0]);
+    let painting = Memo::new(move |_| (tab.get() == Tab::Paint).then(|| zone.get()));
+    Effect::new(move |_| app.painting.set(painting.get()));
+    on_cleanup(move || {
+        app.fx_preview.set(None);
+        app.painting.set(None);
+    });
+    let stroke = Callback::new(move |k: u8| {
+        let led = untrack(|| app.session().board.visible(&app.layout.get()).find(|s| s.key == k).map(|s| s.led));
+        app.paint_leds(Zone::PerKey, led.into_iter().collect(), colour.get_untracked());
+    });
     let open = move |t: Tab| {
         app.fx_preview.set(None);
         tab.set(t);
@@ -57,15 +68,20 @@ pub fn Lighting() -> impl IntoView {
                 />
             </div>
         </Show>
-        <Keyboard />
+        {move || match painting.get() {
+            Some(Zone::PerKey) => view! { <Keyboard on_key=stroke on_drag=stroke /> }.into_any(),
+            _ => view! { <Keyboard /> }.into_any(),
+        }}
         <section class="panel">
             <div class="tabs" role="tablist">
                 {tab_button(Tab::Effects, "Effects")}
+                <Show when=move || app.has(Features::PAINT)>{tab_button(Tab::Paint, "Paint")}</Show>
                 <Show when=move || app.has(Features::CUSTOM_FX)>{tab_button(Tab::Editor, "Write your own")}</Show>
                 <Show when=games>{tab_button(Tab::Games, "Games")}</Show>
             </div>
             {move || match tab.get() {
                 Tab::Effects => view! { <Effects zone /> }.into_any(),
+                Tab::Paint => view! { <Paint zone colour /> }.into_any(),
                 Tab::Editor => view! { <Editor zone /> }.into_any(),
                 Tab::Games => view! { <Games /> }.into_any(),
             }}
@@ -78,13 +94,7 @@ fn Effects(zone: Signal<Zone>) -> impl IntoView {
     let app = use_app();
     let light = move || app.lighting.get()[zone.get() as usize];
     let send = Callback::new(move |()| app.send_lighting(zone.get_untracked()));
-    let choose = move |id: u8| {
-        app.edit_lighting(zone.get_untracked(), |l| {
-            l.effect = id;
-            l.on = true;
-        });
-        send.run(());
-    };
+    let choose = move |id: u8| app.show_effect(zone.get_untracked(), id);
     let button = move |id: u8, name: String| {
         view! {
             <button type="button" class="code" aria-pressed=move || (light().effect == id).to_string() on:click=move |_| choose(id)>
@@ -108,6 +118,7 @@ fn Effects(zone: Signal<Zone>) -> impl IntoView {
             .enumerate()
             .filter(|(_, c)| !c.is_empty())
             .map(|(i, _)| button(CUSTOM_EFFECT + i as u8, format!("Own effect {}", i + 1)))
+            .chain(app.has(Features::PAINT).then(|| button(PAINTED, "Painted".into())))
             .collect::<Vec<_>>()
     };
     let level = move |get: fn(&Lighting) -> u8| Signal::derive(move || (get(&light()) as f64 / 2.55).round());

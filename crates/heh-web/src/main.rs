@@ -50,15 +50,36 @@ fn play_with_own_keyboard(app: App) {
     window_event_listener(ev::blur, move |_| app.sim_release_all());
 }
 
+/// Settings in the address stay in the browser: servers never see that part.
+fn take_shared(app: App, hash: &str) -> bool {
+    let code = hash.strip_prefix(pages::SHARED);
+    if let Some(code) = code {
+        app.shared.set(code.into());
+    }
+    code.is_some()
+}
+
 #[component]
 fn Root() -> impl IntoView {
     let app = App::new();
     provide_context(app);
-    let demo = window().location().hash().is_ok_and(|h| h == "#demo");
-    app.start_demo(if demo { Page::Keys } else { Page::Landing });
-    if !demo {
+    let hash = window().location().hash().unwrap_or_default();
+    take_shared(app, &hash);
+    let page = match hash.as_str() {
+        "#demo" => Page::Keys,
+        _ if app.shared.with_untracked(|s| !s.is_empty()) => Page::Settings,
+        _ => Page::Landing,
+    };
+    app.start_demo(page);
+    if page == Page::Landing {
         app.reconnect_remembered();
     }
+    // A link opened in a tab that already shows this page.
+    window_event_listener(ev::hashchange, move |_| {
+        if take_shared(app, &window().location().hash().unwrap_or_default()) {
+            app.page.set(Page::Settings);
+        }
+    });
     state::watch_usb(app);
     play_with_own_keyboard(app);
     ui::keyboard::start_painting(app);
@@ -67,6 +88,20 @@ fn Root() -> impl IntoView {
         {move || match app.page.get() {
             Page::Landing => view! { <pages::Landing /> }.into_any(),
             _ => view! { <Shell /> }.into_any(),
+        }}
+        {move || {
+            app.updating
+                .get()
+                .map(|done| {
+                    view! {
+                        <div class="toast-area">
+                            <div class="toast">
+                                {format!("Installing firmware, {:.0} %. Do not unplug the keyboard.", done * 100.0)}
+                                <progress max="1" value=done.to_string()></progress>
+                            </div>
+                        </div>
+                    }
+                })
         }}
         <div class="toast-area" role="status" aria-live="polite">
             {move || app.toast.get().map(|t| view! { <p class="toast" class:error=t.error>{t.text}</p> })}
@@ -93,6 +128,7 @@ fn Shell() -> impl IntoView {
         let n = app.session().caps.profiles;
         (0..n).map(|p| (p, format!("{}", p + 1))).collect::<Vec<_>>()
     };
+    let named = move || (0..app.session().caps.profiles).any(|p| app.profile_name(p).is_some());
     let nav = move || {
         let session = app.session();
         NAV.iter()
@@ -111,7 +147,7 @@ fn Shell() -> impl IntoView {
             .collect_view()
     };
     view! {
-        <header class="bar">
+        <header class="bar" inert=move || app.updating.get().is_some()>
             <button type="button" class="name" on:click=move |_| app.disconnect() title="Leave and go to the start page">
                 {move || app.session().board.name.clone()}
             </button>
@@ -121,12 +157,34 @@ fn Shell() -> impl IntoView {
             <Show when=move || { app.session().caps.profiles > 1 }>
                 <div class="bar-group">
                     <span>"Profile"</span>
-                    <ui::Segmented
-                        label="Profile"
-                        options=Signal::derive(profiles)
-                        value=Signal::derive(move || app.settings.get().profile)
-                        set=Callback::new(move |p| app.select_profile(p))
-                    />
+                    <Show
+                        when=named
+                        fallback=move || {
+                            view! {
+                                <ui::Segmented
+                                    label="Profile"
+                                    options=Signal::derive(profiles)
+                                    value=Signal::derive(move || app.settings.get().profile)
+                                    set=Callback::new(move |p| app.select_profile(p))
+                                />
+                            }
+                        }
+                    >
+                        <select
+                            aria-label="Profile"
+                            on:change=move |e| if let Ok(p) = event_target_value(&e).parse() { app.select_profile(p) }
+                        >
+                            {move || {
+                                profiles()
+                                    .into_iter()
+                                    .map(|(p, n)| {
+                                        let name = app.profile_name(p).unwrap_or(format!("Profile {n}"));
+                                        view! { <option value=p selected=move || app.settings.get().profile == p>{name}</option> }
+                                    })
+                                    .collect_view()
+                            }}
+                        </select>
+                    </Show>
                 </div>
             </Show>
             <div class="bar-group end">
@@ -139,7 +197,7 @@ fn Shell() -> impl IntoView {
                 </Show>
             </div>
         </header>
-        <div class="shell" class:busy=app.busy>
+        <div class="shell" class:busy=app.busy inert=move || app.updating.get().is_some()>
             <nav aria-label="Sections">{nav}</nav>
             <main>
                 {move || match app.page.get() {

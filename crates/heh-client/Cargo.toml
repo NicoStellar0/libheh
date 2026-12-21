@@ -8,7 +8,6 @@ description = "Typed, retrying client for the keyboard protocol, independent of 
 
 [dependencies]
 heh-protocol.workspace = true
-heh-core.workspace = true
 heh-fx.workspace = true
 futures = { version = "0.3", default-features = false, features = ["std"] }
 

@@ -66,6 +66,9 @@ with a status even to packets you cannot read.
 | `30` `32` | StreamBegin, StreamEnd | | |
 | `31` | StreamFrame | zone, first LED, RGB bytes | |
 | `33` | FxCommit | slot, `u16` length, `u16` CRC-16 | Checks and activates a program |
+| `40` | UpdateBegin | [Image header](#firmware-images) | |
+| `41` | UpdateWrite | `u32` offset, data (up to 55) | |
+| `42` | UpdateFinish | `"SURE"` | Checks the image, replies, restarts |
 
 Changes act on RAM at once and are lost without `Save`. Zones: 0 per-key, 1 underglow.
 
@@ -81,6 +84,8 @@ Changes act on RAM at once and are lost without `Save`. Zones: 0 per-key, 1 unde
 | 5 | Calibration | 0 | Calibration per key |
 | 6 | Curve | slot | Curve |
 | 7 | Fx | slot | Lighting program. A read ends at its real length |
+| 8 | Paint | zone | Red, green and blue per LED |
+| 9 | Names | 0 | 20 bytes per profile: UTF-8, padded with zeros |
 
 Writes start and end on whole records, except for curves (they arrive in three packets) and
 programs. Check a curve on `Save` and before using it.
@@ -119,7 +124,8 @@ Controller ids are only displayed: 1 STM32F4, 2 STM32F7, 3 STM32H7, 4 STM32G4, 5
 
 Feature bits: 0 rapid trigger, 1 continuous rapid trigger, 2 SOCD, 3 dynamic keystrokes,
 4 tap or hold, 5 toggle, 6 macros, 7 n-key rollover, 8 temperature compensation, 9 own
-effects, 10 LED streaming, 11 bootloader command, 12 switch curves, 13 key on release.
+effects, 10 LED streaming, 11 bootloader command, 12 switch curves, 13 key on release,
+14 key groups, 15 repeating macros, 16 painted lights, 17 profile names, 18 firmware updates.
 
 ### Settings
 
@@ -144,11 +150,16 @@ rapid trigger, bit 1 continuous), 0.
 | 3 tap or hold | `u16` tap, `u16` hold, `u16` time in ms, hold when another key is pressed |
 | 4 toggle | `u16` keycode, `u16` time in ms after which it acts as a normal key |
 | 5 key on release | `u16` keycode pressed after letting go, `u16` for how many ms (up to 1000) |
+| 6 group | 5 × further key (`0xFF` = none), mode, `u16` ms per key for mode 5 |
 
 For kind 3, another key pressed before the time is up decides: hold if the flag is set, else tap.
-Kind 1 applies to all layers, the others only to the layer they name.
+Kinds 1 and 6 apply to all layers, the others only to the layer they name.
 
 SOCD modes: 0 last press wins, 1 first press, 2 this key, 3 partner, 4 neither, 5 deeper key.
+
+Group modes, while several of its keys are held: 0 only the last press counts, 1 only the first,
+2 only the one listed first (starting with the key of the entry), 3 only the deepest, 4 the last
+two, 5 one after the other in turns.
 
 Actions hold two bits per stage, lowest first: pressed, reached the bottom depth, left it,
 released. 0 nothing, 1 tap, 2 hold from here, 3 release here.
@@ -156,7 +167,10 @@ released. 0 nothing, 1 tap, 2 hold from here, 3 release here.
 ### MacroStep
 
 4 bytes: kind, 0, `u16` value. Kinds: 0 end, 1 tap, 2 press, 3 release (value is a keycode),
-4 wait (milliseconds).
+4 wait (milliseconds), 5 repeat. Repeat ends the list like 0 does, and starts it again: value 0
+while the key is held, 1 until the macro is triggered again, otherwise that many times in total.
+A short press plays the list once in full. Whatever the macro still holds down is released before
+each round and at the end.
 
 ### Calibration
 
@@ -176,7 +190,7 @@ of travel. 0 is the signal at rest, 65535 at the bottom. The values never fall.
 ### Lighting
 
 10 bytes: on, effect, brightness, speed, two colours as hue, saturation, value. Effect ids from
-`0xF0` select an own effect.
+`0xF0` select an own effect, `0xEF` shows the Paint blob at the set brightness.
 
 ### Descriptor
 
@@ -203,6 +217,25 @@ bit 1 stepped). The unit is 1/16 of a key. One sensor may have several shapes, o
 
 Nothing is typed during calibration. Go back to phase 0 on your own if the page has been silent
 for some seconds, and end LED streaming in the same way.
+
+## Firmware images
+
+A file is this header followed by the binary. `UpdateBegin` carries the header alone.
+
+| Offset | Type | Field |
+| --- | --- | --- |
+| 0 | 4 bytes | `"HEHF"` |
+| 4 | 20 bytes | Board name as in the descriptor, padded with zeros |
+| 24 | 3 bytes | Version |
+| 27 | `u8` | 0 |
+| 28 | `u32` | Length of the binary |
+| 32 | `u32` | CRC-32 of the binary, as in zip |
+
+Chunks arrive in order. One that is already there is answered with 0 and ignored, a gap is
+refused with 6. A new `UpdateBegin` starts over. The running firmware must stay usable until
+`UpdateFinish` has found the whole image undamaged.
+
+The header protects against accidents, not against malicious files: nothing is signed.
 
 ## Keycodes
 

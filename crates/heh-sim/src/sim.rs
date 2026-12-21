@@ -1,5 +1,5 @@
 use crate::heh87;
-use heh_core::{Bindings, Event, KeyEngine, Magnet, Output, Socd, MIN_SPAN};
+use heh_core::{Bindings, Event, Group, KeyEngine, Magnet, Output, Socd, MIN_SPAN};
 use heh_protocol::*;
 
 pub const SIM_MAGNET: Magnet = Magnet { radius_mm: 1.45, length_mm: 3.0, gap_mm: 1.3 };
@@ -13,6 +13,9 @@ const MACROS: usize = 16;
 const CURVES: usize = 4;
 const FX_SLOTS: usize = 4;
 const FX_MAX: usize = 512;
+/// Space for a new image, as in the 512 KB of an STM32F723.
+const IMAGE_MAX: u32 = 512 * 1024;
+const UNDERGLOW: usize = 20;
 const REST_MS: u32 = 1500;
 /// How much of its swing a magnet adds to the sensor 1u away. A made-up but
 /// plausible value; it falls with the cube of the distance.
@@ -53,6 +56,8 @@ struct Config {
     calibration: Vec<Calibration>,
     curves: Vec<Curve>,
     fx: Vec<Vec<u8>>,
+    paint: [Vec<Rgb>; 2],
+    names: Vec<Name>,
 }
 
 impl Config {
@@ -72,6 +77,8 @@ impl Config {
             calibration,
             curves: vec![SIM_MAGNET.curve(0, SWITCH_TRAVEL_UM); CURVES],
             fx: vec![Vec::new(); FX_SLOTS],
+            paint: [vec![Rgb([255; 3]); KEYS], vec![Rgb([255; 3]); UNDERGLOW]],
+            names: vec![Name::default(); PROFILES],
         }
     }
 }
@@ -108,6 +115,7 @@ pub struct VirtualBoard {
     position: Vec<f64>,
     reported: Vec<bool>,
     socd: Vec<Socd>,
+    groups: Vec<Group>,
     /// Sensors close enough to feel a key's magnet, with their share of it.
     neighbours: Vec<Vec<(usize, f64)>>,
     output: Output<KEYS>,
@@ -118,6 +126,8 @@ pub struct VirtualBoard {
     fx_upload: Vec<Vec<u8>>,
     calibrating: Calibrating,
     streaming: bool,
+    firmware: [u8; 3],
+    update: Option<(Receiver, Vec<u8>)>,
     /// What the board claims to have. Tests take things away from it.
     pub capabilities: Capabilities,
     /// Last streamed frame per zone.
@@ -169,7 +179,7 @@ impl VirtualBoard {
         let config = Config::factory(calibration);
         Self {
             capabilities: Capabilities {
-                features: Features(0x3FFF),
+                features: Features(0x7_FFFF),
                 polling: PollingRates(0xF),
                 keys: KEYS as u8,
                 layers: LAYERS as u8,
@@ -178,7 +188,7 @@ impl VirtualBoard {
                 macros: MACROS as u8,
                 curves: CURVES as u8,
                 per_key_leds: KEYS as u8,
-                underglow_leds: 20,
+                underglow_leds: UNDERGLOW as u8,
                 effects: heh_fx::BUILTIN.len() as u8,
                 fx_slots: FX_SLOTS as u8,
                 fx_max_len: FX_MAX as u16,
@@ -196,6 +206,7 @@ impl VirtualBoard {
             position: vec![0.0; KEYS],
             reported: vec![false; KEYS],
             socd: vec![Socd::default(); ADVANCED],
+            groups: vec![Group::default(); ADVANCED],
             neighbours: neighbours(),
             output: Output::default(),
             typing_in: 0,
@@ -211,7 +222,9 @@ impl VirtualBoard {
                 before: Vec::new(),
             },
             streaming: false,
-            frames: [vec![[0; 3]; KEYS], vec![[0; 3]; 20]],
+            firmware: [0, 1, 0],
+            update: None,
+            frames: [vec![[0; 3]; KEYS], vec![[0; 3]; UNDERGLOW]],
             heat_drift: 0.0,
             rng,
         }
@@ -289,6 +302,19 @@ impl VirtualBoard {
                 let out = state.update(held, pair.map(|k| self.engines[k].travel_um()), mode, both_um);
                 self.reported[pair[0]] = out[0];
                 self.reported[pair[1]] = out[1];
+            }
+        }
+        for (slot, state) in profile.advanced.iter().zip(&mut self.groups) {
+            if let AdvancedKind::Group { others, mode, turn_ms } = slot.kind {
+                let mut keys = [slot.key; GROUP_KEYS];
+                keys[1..].copy_from_slice(&others);
+                let engine = |k: u8| self.engines.get(k as usize);
+                let held = keys.map(|k| engine(k).is_some_and(|e| e.pressed()));
+                let depth = keys.map(|k| engine(k).map_or(0, |e| e.travel_um()));
+                let out = state.update(self.clock_ms, held, depth, mode, turn_ms);
+                for (k, on) in keys.into_iter().zip(out).filter(|(k, _)| *k != NONE) {
+                    self.reported[k as usize] &= on;
+                }
             }
         }
         // A position without a switch must never type.
@@ -431,6 +457,18 @@ fn random(state: &mut u32) -> f64 {
     *state as f64 / u32::MAX as f64
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct Rgb([u8; 3]);
+impl Wire for Rgb {
+    const SIZE: usize = 3;
+    fn write(&self, w: &mut Writer) {
+        w.bytes(&self.0);
+    }
+    fn read(r: &mut Reader) -> Option<Self> {
+        r.bytes(3)?.try_into().ok().map(Rgb)
+    }
+}
+
 /// A keycode as a record, to share the table helpers.
 #[derive(Clone, Copy)]
 struct Code(u16);
@@ -464,6 +502,10 @@ fn valid_advanced(a: &AdvancedKey) -> bool {
     match a.kind {
         AdvancedKind::Empty => true,
         AdvancedKind::Socd { partner, .. } => key(a.key) && key(partner) && a.key != partner,
+        AdvancedKind::Group { others, .. } => {
+            let twice = |i: usize| others[i] != NONE && (others[i] == a.key || others[..i].contains(&others[i]));
+            key(a.key) && others.iter().all(|k| *k == NONE || key(*k)) && !(0..others.len()).any(twice)
+        }
         AdvancedKind::OnRelease { hold_ms, .. } => key(a.key) && (a.layer as usize) < LAYERS && hold_ms <= 1000,
         _ => key(a.key) && (a.layer as usize) < LAYERS,
     }
@@ -471,7 +513,7 @@ fn valid_advanced(a: &AdvancedKey) -> bool {
 
 impl Device for VirtualBoard {
     fn hello(&self) -> Hello {
-        Hello { protocol: PROTOCOL_VERSION, firmware: [0, 1, 0], mcu: Mcu::Simulated }
+        Hello { protocol: PROTOCOL_VERSION, firmware: self.firmware, mcu: Mcu::Simulated }
     }
 
     fn capabilities(&self) -> Capabilities {
@@ -496,6 +538,7 @@ impl Device for VirtualBoard {
 
     fn set_lighting(&mut self, zone: Zone, l: Lighting) -> Result<(), Status> {
         let known = (l.effect as usize) < heh_fx::BUILTIN.len()
+            || l.effect == PAINTED
             || (CUSTOM_EFFECT..CUSTOM_EFFECT + FX_SLOTS as u8).contains(&l.effect);
         if !known {
             return Err(Status::OutOfRange);
@@ -533,6 +576,8 @@ impl Device for VirtualBoard {
                 encode(std::slice::from_ref(self.config.curves.get(index as usize).ok_or(Status::OutOfRange)?))
             }
             Blob::Fx => self.config.fx.get(index as usize).ok_or(Status::OutOfRange)?.clone(),
+            Blob::Paint => encode(self.config.paint.get(index as usize).ok_or(Status::OutOfRange)?),
+            Blob::Names => encode(&self.config.names),
         };
         let rest = bytes.get(offset..).ok_or(Status::OutOfRange)?;
         let n = rest.len().min(out.len());
@@ -581,6 +626,11 @@ impl Device for VirtualBoard {
                 let slot = self.config.curves.get_mut(index as usize).ok_or(Status::OutOfRange)?;
                 *slot = patched(std::slice::from_ref(slot), offset, data)?[0];
             }
+            Blob::Paint => {
+                let zone = self.config.paint.get_mut(index as usize).ok_or(Status::OutOfRange)?;
+                *zone = patched(zone, offset, data)?;
+            }
+            Blob::Names => self.config.names = patched(&self.config.names, offset, data)?,
             Blob::Fx => {
                 let buf = self.fx_upload.get_mut(index as usize).ok_or(Status::OutOfRange)?;
                 buf.get_mut(offset..offset + data.len()).ok_or(Status::OutOfRange)?.copy_from_slice(data);
@@ -598,6 +648,31 @@ impl Device for VirtualBoard {
             heh_fx::Program::load(code).map_err(|_| Status::Invalid)?;
         }
         self.config.fx[slot as usize] = code.to_vec();
+        Ok(())
+    }
+
+    fn update_begin(&mut self, image: ImageHeader) -> Result<(), Status> {
+        self.update = Some((Receiver::new(image, "HEH87", IMAGE_MAX)?, Vec::new()));
+        Ok(())
+    }
+
+    fn update_write(&mut self, offset: u32, data: &[u8]) -> Result<(), Status> {
+        let (receiver, stored) = self.update.as_mut().ok_or(Status::Invalid)?;
+        if receiver.accept(offset, data)? {
+            stored.extend_from_slice(data);
+            receiver.written(data);
+        }
+        Ok(())
+    }
+
+    fn update_finish(&mut self) -> Result<(), Status> {
+        let (receiver, stored) = self.update.as_ref().ok_or(Status::Invalid)?;
+        receiver.complete()?;
+        if heh_protocol::update::crc32(stored) != receiver.image().crc {
+            return Err(Status::BadCrc);
+        }
+        // The real one restarts now. This one only pretends to be newer.
+        self.firmware = receiver.image().version;
         Ok(())
     }
 

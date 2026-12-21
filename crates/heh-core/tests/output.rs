@@ -284,3 +284,68 @@ fn random_typing_never_leaves_a_key_stuck() {
         assert_eq!(r.out.layer(), 0);
     }
 }
+
+#[test]
+fn macros_repeat() {
+    let mut r = Rig::new();
+    r.map[0][0] = keycode::macro_key(0);
+    let count = |log: &str| log.matches("+5").count();
+    r.macros = vec![MacroStep::Press(SHIFT), MacroStep::Tap(B), MacroStep::DelayMs(20), MacroStep::Repeat(3)];
+    r.down(0).up(0).wait(300);
+    let log = r.log();
+    assert_eq!((count(&log), log.matches("-e1").count()), (3, 3), "{log}");
+
+    r.macros[3] = MacroStep::Repeat(0);
+    r.down(0).up(0).wait(300);
+    assert_eq!(count(&r.log()), 1, "a short press plays it once");
+    r.down(0).wait(200);
+    assert!(count(&r.log()) >= 5);
+    r.up(0).wait(5).log();
+    r.wait(200);
+    assert_eq!(r.log(), "", "stops when released");
+
+    r.macros[3] = MacroStep::Repeat(1);
+    r.down(0).up(0).wait(200);
+    assert!(count(&r.log()) >= 5, "goes on after the release");
+    r.down(0).up(0).wait(30).log();
+    r.wait(200);
+    assert_eq!(r.log(), "", "until pressed again");
+    assert!(!r.out.is_down(SHIFT) && !r.out.is_down(B));
+
+    r.macros = vec![MacroStep::Press(SHIFT), MacroStep::DelayMs(5000), MacroStep::Repeat(1)];
+    r.down(0).up(0).wait(5);
+    assert!(r.out.is_down(SHIFT));
+    r.down(0).up(0).wait(5);
+    assert!(!r.out.is_down(SHIFT), "a long pause does not delay the stop");
+}
+
+#[test]
+fn groups_limit_each_other() {
+    use GroupMode::*;
+    // Presses key 2, then 0, then 1. Key 1 is deepest.
+    let down = |g: &mut Group, mode, at: u32, n: usize| {
+        let held = [n > 1, n > 2, n > 0, false, false, false];
+        let out = g.update(at, held, [1000, 3000, 2000, 0, 0, 0], mode, 30);
+        (0..6).filter(|k| out[*k]).collect::<Vec<_>>()
+    };
+    for (mode, want) in [
+        (Last, [vec![2], vec![0], vec![1]]),
+        (First, [vec![2], vec![2], vec![2]]),
+        (Listed, [vec![2], vec![0], vec![0]]),
+        (Deepest, [vec![2], vec![2], vec![1]]),
+        (LastTwo, [vec![2], vec![0, 2], vec![0, 1]]),
+    ] {
+        let mut g = Group::default();
+        assert_eq!([1, 2, 3].map(|n| down(&mut g, mode, 0, n)), want, "{mode:?}");
+        // Letting go of the newest brings the older one back.
+        assert_eq!(down(&mut g, mode, 0, 1), [2], "{mode:?}");
+        assert!(down(&mut g, mode, 0, 0).is_empty());
+    }
+    let mut g = Group::default();
+    assert_eq!(down(&mut g, Turns, 0, 1), [2]);
+    assert_eq!(down(&mut g, Turns, 500, 1), [2], "alone it is an ordinary key");
+    let seen: Vec<_> = (0..120).map(|t| down(&mut g, Turns, 1000 + t, 2)).collect();
+    assert!(seen.iter().all(|s| s.len() == 1));
+    let changes = seen.windows(2).filter(|w| w[0] != w[1]).count();
+    assert_eq!(changes, 3, "every 30 ms");
+}

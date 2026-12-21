@@ -73,6 +73,11 @@ enum State {
 struct Playing {
     number: u8,
     step: usize,
+    /// Times played to the end.
+    rounds: u16,
+    key_held: bool,
+    /// Triggered once more while playing.
+    again: bool,
     next: u32,
     /// Codes this macro has pressed and not released yet.
     held: [u16; MACRO_STEPS],
@@ -213,9 +218,10 @@ impl<const KEYS: usize> Output<KEYS> {
         let (mut code, mut kind) = (keycode::NO, AdvancedKind::Empty);
         for layer in (0..bindings.layers().min(16)).rev().filter(|l| *l == 0 || self.active(*l)) {
             code = bindings.keycode(layer, key);
-            let entry = bindings.advanced().iter().find(|a| {
-                (a.layer, a.key) == (layer, key) && !matches!(a.kind, AdvancedKind::Empty | AdvancedKind::Socd { .. })
-            });
+            let entry = bindings
+                .advanced()
+                .iter()
+                .find(|a| (a.layer, a.key) == (layer, key) && !a.kind.limits_keys() && a.kind != AdvancedKind::Empty);
             if let Some(a) = entry {
                 kind = a.kind;
                 break;
@@ -230,7 +236,7 @@ impl<const KEYS: usize> Output<KEYS> {
         }
         let since = self.now;
         self.keys[k] = match kind {
-            AdvancedKind::Empty | AdvancedKind::Socd { .. } => match Keycode::from(code) {
+            AdvancedKind::Empty | AdvancedKind::Socd { .. } | AdvancedKind::Group { .. } => match Keycode::from(code) {
                 Keycode::ModTap { usage, .. } | Keycode::LayerTap { usage, .. } if usage != 0 => State::Undecided {
                     tap: usage as u16,
                     hold: code & 0xFF00,
@@ -345,10 +351,19 @@ impl<const KEYS: usize> Output<KEYS> {
 
     fn play(&mut self, bindings: &impl Bindings, send: &mut impl FnMut(Event)) {
         let Some(mut p) = self.playing else { return };
-        if !self.reached(p.next) {
+        let at = |step| if step < MACRO_STEPS { bindings.macro_step(p.number, step) } else { MacroStep::End };
+        let mut step = at(p.step);
+        // Played at least once, however short the press was.
+        let stop = match (0..MACRO_STEPS).map(at).find(|s| matches!(s, MacroStep::Repeat(_) | MacroStep::End)) {
+            Some(MacroStep::Repeat(0)) => p.rounds > 0 && !p.key_held,
+            Some(MacroStep::Repeat(1)) => p.again,
+            _ => false,
+        };
+        if stop {
+            step = MacroStep::End;
+        } else if !self.reached(p.next) {
             return;
         }
-        let step = if p.step < MACRO_STEPS { bindings.macro_step(p.number, p.step) } else { MacroStep::End };
         let mut wait = STEP_MS;
         match step {
             MacroStep::End => {
@@ -374,6 +389,25 @@ impl<const KEYS: usize> Output<KEYS> {
                 }
             }
             MacroStep::DelayMs(ms) => wait = ms as u32,
+            MacroStep::Repeat(times) => {
+                for code in core::mem::replace(&mut p.held, [0; MACRO_STEPS]).into_iter().filter(|c| *c != 0) {
+                    self.set(code, false, send);
+                }
+                p.rounds = p.rounds.saturating_add(1);
+                let done = match times {
+                    0 => !p.key_held,
+                    1 => false,
+                    n => p.rounds >= n,
+                };
+                if done {
+                    self.playing = None;
+                    return;
+                }
+                p.step = 0;
+                p.next = self.now.wrapping_add(STEP_MS);
+                self.playing = Some(p);
+                return;
+            }
         }
         p.step += 1;
         p.next = self.now.wrapping_add(wait);
@@ -403,9 +437,24 @@ impl<const KEYS: usize> Output<KEYS> {
                 _ => self.base = layer,
             },
             // One macro at a time; pressing it again does not restart it.
-            Keycode::Macro(number) if down && self.playing.is_none() => {
-                self.playing = Some(Playing { number, step: 0, next: self.now, held: [0; MACRO_STEPS] });
-            }
+            Keycode::Macro(number) => match &mut self.playing {
+                Some(p) if p.number == number => {
+                    p.key_held = down;
+                    p.again |= down;
+                }
+                None if down => {
+                    self.playing = Some(Playing {
+                        number,
+                        step: 0,
+                        rounds: 0,
+                        key_held: true,
+                        again: false,
+                        next: self.now,
+                        held: [0; MACRO_STEPS],
+                    });
+                }
+                _ => {}
+            },
             Keycode::System(code) if down => send(Event::System(code)),
             _ => {}
         }

@@ -11,7 +11,8 @@
   },
   {
     "id": 3, "maker": "Gateron", "name": "Magnetic Jade Pro", "travel_mm": 3.5,
-    "source": "https://gateron.com/blog/detail/gateron-magnetic-switches-series-for-the-ultimate-gaming-experience"
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-pro-switch-set"
   },
   {
     "id": 4, "maker": "Wooting", "name": "Lekker L60 V2", "travel_mm": 4.0,
@@ -32,5 +33,50 @@
   {
     "id": 8, "maker": "TTC", "name": "Elf King HE", "travel_mm": 3.4,
     "source": "https://kbd.news/switch-comparison/GEON-Raw-HE-50gf-vs-TTC-Elf-King-HE-346-526.html"
+  },
+  {
+    "id": 9, "maker": "Gateron", "name": "Magnetic Jade", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://gateron.com/blog/detail/gateron-magnetic-switches-series-for-the-ultimate-gaming-experience"
+  },
+  {
+    "id": 10, "maker": "Gateron", "name": "Magnetic Jade Gaming", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-gaming-switch-set"
+  },
+  {
+    "id": 11, "maker": "Gateron", "name": "Magnetic Jade Silent", "travel_mm": 3.2,
+    "rest_gauss": 125, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-silent-switch-set"
+  },
+  {
+    "id": 12, "maker": "Gateron", "name": "Magnetic Jade Ultra", "travel_mm": 3.2,
+    "rest_gauss": 122, "bottom_gauss": 550, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-ultra-switch-set"
+  },
+  {
+    "id": 13, "maker": "Gateron", "name": "Magnetic Jade Air HE", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-air-he-switch-set"
+  },
+  {
+    "id": 14, "maker": "Gateron", "name": "Magnetic Jade Sapphire HE", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-sapphire-he-u-rail-switch"
+  },
+  {
+    "id": 15, "maker": "Akko", "name": "Flash", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 580, "pcb_mm": 1.6,
+    "source": "https://akkogear.eu/products/akko-flash-magnetic-switch"
+  },
+  {
+    "id": 16, "maker": "Akko", "name": "Astrolink", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://akkogear.eu/products/akko-astrolink-magnetic-switch"
+  },
+  {
+    "id": 17, "maker": "Akko", "name": "AstroAim", "travel_mm": 3.5,
+    "rest_gauss": 95, "bottom_gauss": 580, "pcb_mm": 1.6,
+    "source": "https://akkogear.eu/products/akko-astroaim-magnetic-switch"
   }
 ]

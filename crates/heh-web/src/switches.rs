@@ -14,6 +14,8 @@ pub struct Switch {
     /// Flux at the sensor, if the maker publishes it.
     pub rest_gauss: Option<f64>,
     pub bottom_gauss: Option<f64>,
+    /// PCB thickness these values were measured with, which changes them a lot.
+    pub pcb_mm: Option<f64>,
     pub source: String,
 }
 
@@ -48,6 +50,8 @@ mod tests {
         for s in &list {
             assert!(s.id != 0 && s.curve().is_valid(), "{}", s.name);
             assert!((1.0..=6.0).contains(&s.travel_mm), "{}", s.name);
+            assert!(s.pcb_mm.is_none_or(|t| (0.8..=2.0).contains(&t) && s.has_flux()), "{}", s.name);
+            assert_eq!(s.rest_gauss.is_some(), s.bottom_gauss.is_some(), "{}", s.name);
             assert!(s.source.starts_with("https://"), "{} needs a source", s.name);
         }
     }

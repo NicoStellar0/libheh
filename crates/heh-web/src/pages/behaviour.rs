@@ -1,3 +1,4 @@
+use super::group::{self, GroupEditor};
 use crate::{
     keys,
     state::{use_app, App},
@@ -22,12 +23,12 @@ const SOCD: [(SocdMode, &str, &str); 6] = [
     (SocdMode::PartnerWins, "Second key always wins", "Regardless of order."),
 ];
 
-const RULES: &str = "Some games forbid help with strafing and stopping, and Counter-Strike 2 servers can kick for it. Keep a profile without it.";
+pub const RULES: &str = "Some games forbid help with strafing and stopping, and Counter-Strike 2 servers can kick for it. Keep a profile without it.";
 
 const STAGES: [&str; 4] = ["Press", "Bottom", "Leave bottom", "Release"];
 const ACTIONS: [&str; 4] = ["Nothing", "Tap", "Hold from here", "Let go here"];
 
-fn legend(app: App, key: u8) -> String {
+pub fn legend(app: App, key: u8) -> String {
     let code = app.profile.with(|p| p.keymap.first().and_then(|l| l.get(key as usize)).copied()).unwrap_or(0);
     let name = keys::name(code);
     if name.is_empty() {
@@ -44,6 +45,10 @@ fn describe(app: App, a: &AdvancedKey) -> (String, &'static str) {
         AdvancedKind::Socd { partner, mode, .. } => {
             let mode = SOCD.iter().find(|m| m.0 == mode).map_or("", |m| m.1);
             (format!("{key} and {}", legend(app, partner)), mode)
+        }
+        AdvancedKind::Group { mode, .. } => {
+            let names: Vec<_> = group::members(a).into_iter().map(|k| legend(app, k)).collect();
+            (names.join(", "), group::name(mode))
         }
         AdvancedKind::Dks { .. } => (key, "Dynamic keystroke"),
         AdvancedKind::ModTap { .. } => (key, "Tap or hold"),
@@ -126,7 +131,7 @@ fn place(preset: &Preset, base: &[u16], slots: &[AdvancedKey]) -> Option<Vec<(u8
         let socd = |k: &AdvancedKind| matches!(k, AdvancedKind::Socd { .. });
         // SOCD works on the key itself and can be combined with the others.
         let same = |a: &AdvancedKey| match a.kind {
-            AdvancedKind::Empty => false,
+            AdvancedKind::Empty | AdvancedKind::Group { .. } => false,
             AdvancedKind::Socd { partner, .. } => socd(&kind) && (a.key == key || partner == key),
             _ => !socd(&kind) && (a.layer, a.key) == (0, key),
         };
@@ -218,10 +223,20 @@ pub fn Behaviour() -> impl IntoView {
     let none = move || app.profile.with(|p| p.advanced.iter().all(|a| a.kind == AdvancedKind::Empty));
     let mark = key_text(move |k| match entry() {
         Some(a) if a.key == k => "picked".into(),
+        Some(a) if group::place(&a, k).is_some() => "picked".into(),
         Some(AdvancedKey { kind: AdvancedKind::Socd { partner, .. }, .. }) if partner == k => "partner".into(),
         _ => String::new(),
     });
+    let note =
+        key_text(move |k| entry().and_then(|a| group::place(&a, k)).map(|n| (n + 1).to_string()).unwrap_or_default());
     let click = Callback::new(move |k: u8| {
+        if let Some(a) = untrack(entry).filter(|a| matches!(a.kind, AdvancedKind::Group { .. })) {
+            match group::toggled(a, k) {
+                Some(new) => change(&|a| *a = new),
+                None => app.fail(format!("A group has two to {GROUP_KEYS} keys.")),
+            }
+            return;
+        }
         change(&|a| {
             if let AdvancedKind::Socd { partner: p, .. } = &mut a.kind {
                 if partner.get_untracked() {
@@ -245,7 +260,7 @@ pub fn Behaviour() -> impl IntoView {
     };
     let editor = Memo::new(move |_| editor());
     view! {
-        <Keyboard mark=mark legend=key_text(move |k| layer_legend(app, k)) on_key=click />
+        <Keyboard mark=mark note=note legend=key_text(move |k| layer_legend(app, k)) on_key=click />
         <section class="panel split">
             <div class="list">
                 {list}
@@ -257,6 +272,9 @@ pub fn Behaviour() -> impl IntoView {
                         <button type="button" on:click=move |_| add(|_, d| AdvancedKind::Socd { partner: d, mode: SocdMode::LastInput, both_um: 0 })>
                             "Add opposing keys (Snap Tap, SOCD)"
                         </button>
+                    </Show>
+                    <Show when=move || app.has(Features::GROUPS)>
+                        <button type="button" on:click=move |_| add(group::new)>"Add key group"</button>
                     </Show>
                     <Show when=move || app.has(Features::DKS)>
                         <button
@@ -296,6 +314,7 @@ pub fn Behaviour() -> impl IntoView {
                                 {match now.kind {
                                     AdvancedKind::Empty => ().into_any(),
                                     AdvancedKind::Socd { .. } => view! { <SocdEditor open partner /> }.into_any(),
+                                    AdvancedKind::Group { .. } => view! { <GroupEditor open /> }.into_any(),
                                     AdvancedKind::Dks { .. } => view! { <DksEditor open /> }.into_any(),
                                     AdvancedKind::ModTap { .. } => view! { <ModTapEditor open /> }.into_any(),
                                     AdvancedKind::Toggle { .. } => view! { <ToggleEditor open /> }.into_any(),
@@ -324,10 +343,10 @@ pub fn Behaviour() -> impl IntoView {
     }
 }
 
-type Open = RwSignal<Option<u8>>;
+pub type Open = RwSignal<Option<u8>>;
 
 /// Read and write the open entry. The write goes to the screen only until `commit`.
-fn access(
+pub fn access(
     app: App,
     open: Open,
 ) -> (impl Fn() -> AdvancedKey + Copy + Send + Sync, impl Fn(AdvancedKind) + Copy + Send + Sync, Callback<()>) {

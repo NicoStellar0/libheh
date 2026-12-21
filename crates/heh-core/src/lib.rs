@@ -9,12 +9,14 @@
 
 mod curve;
 mod filter;
+mod group;
 mod output;
 mod socd;
 mod trigger;
 
 pub use curve::{resolution_um, travel_um, Magnet};
 pub use filter::Filter;
+pub use group::Group;
 pub use output::{Bindings, Event, Output, STEP_MS, TAP_MS, TERM_MS};
 pub use socd::Socd;
 pub use trigger::Trigger;
