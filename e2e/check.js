@@ -383,7 +383,7 @@ const tests = {
     await shot(p, 'update');
     await p.click('text="Install"');
     await p.waitForSelector('text=/Installing firmware, \\d+ %/');
-    await p.waitForSelector('text=/restarts and then connects again/');
+    await p.waitForSelector('text=/connects again within a minute/');
     assert.equal(await p.locator('.toast.error').count(), 0);
 
     // The keyboard comes back by itself.

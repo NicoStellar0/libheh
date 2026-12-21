@@ -12,7 +12,9 @@ system, and know nothing about your controller:
 
 **Building a new keyboard?** Use `heh-keyboard`. It needs samples and time, and hands back reports
 and colours; you write the drivers. It takes about 60 KB of RAM and settings live in a serial flash
-chip. **Adding the page to firmware you already have**, or short of RAM? Take the smaller crates and
+chip. The [firmware of the HEH87](../../firmware) is one, on an STM32F723.
+
+**Adding the page to firmware you already have**, or short of RAM? Take the smaller crates and
 follow the steps below, with `heh-keyboard` as the worked example.
 
 CI builds them for Cortex-M0+ (RP2040), M4F and M7 (STM32, AT32, GD32), M33 (RP2350) and

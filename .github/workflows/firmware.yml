@@ -1,0 +1,27 @@
+name: Firmware
+
+on:
+  push:
+    paths: ["firmware/**", "webdriver/crates/**", "docs/HEH87_hall_mux_map.csv", ".github/workflows/firmware.yml"]
+  pull_request:
+    paths: ["firmware/**", "webdriver/crates/**", "docs/HEH87_hall_mux_map.csv", ".github/workflows/firmware.yml"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: firmware
+
+jobs:
+  heh87:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -c rustfmt -c clippy -t thumbv7em-none-eabihf && rustup default stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --release --locked -- -D warnings
+      - run: cargo test --locked -p heh87-board --target x86_64-unknown-linux-gnu
+      - run: cargo build --release --locked
+      - name: Run it on an emulated board
+        run: python3 -m venv venv && venv/bin/pip install -q -r emulator/requirements.txt && venv/bin/python emulator/test.py

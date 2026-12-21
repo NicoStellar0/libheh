@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["board", "app", "loader"]
+
+[workspace.package]
+# Shown by the page, and part of every update file.
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/NicoStellar0/HEH87"
+
+[workspace.dependencies]
+heh87-board = { path = "board" }
+heh-protocol = { path = "../webdriver/crates/heh-protocol" }
+heh-fx = { path = "../webdriver/crates/heh-fx", default-features = false }
+heh-keyboard = { path = "../webdriver/crates/heh-keyboard" }
+cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7.5"
+stm32-metapac = { version = "21", features = ["stm32f723ve"] }
+
+[profile.release]
+# Speed counts: 97 keys, 8000 times per second.
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = 2
+
+# Not in the hurry that the scan is in, and large.
+[profile.release.package.embassy-usb]
+opt-level = "s"

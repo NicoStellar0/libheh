@@ -89,6 +89,8 @@ pub struct Output<const KEYS: usize> {
     /// Ignore both Win keys.
     pub win_lock: bool,
     keys: [State; KEYS],
+    /// Some of them may be [`State::Undecided`].
+    undecided: bool,
     /// How many sources hold a usage (low half) or media code (high half).
     count: [u8; 0x110],
     taps: [(u16, u32); TAPS],
@@ -105,6 +107,7 @@ impl<const KEYS: usize> Default for Output<KEYS> {
         Self {
             win_lock: false,
             keys: [State::Up; KEYS],
+            undecided: false,
             count: [0; 0x110],
             taps: [(0, 0); TAPS],
             playing: None,
@@ -200,6 +203,9 @@ impl<const KEYS: usize> Output<KEYS> {
     /// Another key goes down while some are undecided. Settling them now keeps
     /// the order in which they were typed.
     fn decide_others(&mut self, send: &mut impl FnMut(Event)) {
+        if !core::mem::take(&mut self.undecided) {
+            return;
+        }
         for k in 0..KEYS {
             if let State::Undecided { tap, hold, hold_on_other, .. } = self.keys[k] {
                 let code = if hold_on_other { hold } else { tap };
@@ -270,6 +276,7 @@ impl<const KEYS: usize> Output<KEYS> {
                 State::Release { own: code, then, hold_ms }
             }
         };
+        self.undecided |= matches!(self.keys[k], State::Undecided { .. });
         self.stage(k, 0, send);
     }
 

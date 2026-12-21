@@ -1,0 +1,12 @@
+[package]
+name = "heh87-board"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pins, clocks and flash of the HEH87, shared by firmware and boot loader"
+
+[dependencies]
+heh-keyboard.workspace = true
+cortex-m = "0.7.7"
+stm32-metapac.workspace = true

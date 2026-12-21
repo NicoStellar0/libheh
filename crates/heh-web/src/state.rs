@@ -604,7 +604,7 @@ impl App {
                     app.say("Installed on the simulated board. A real one restarts now.");
                 }
                 Ok(()) => {
-                    app.say("Installed. The keyboard restarts and then connects again.");
+                    app.say("Sent and checked. The keyboard installs it now. Leave it plugged in, it connects again within a minute.");
                     app.disconnect();
                 }
                 Err(e) => app.fail(format!("{e} The firmware was not changed.")),

@@ -31,7 +31,8 @@ keyboard, open the demo: it runs the firmware libraries against a simulated HEH8
 
 - The web app and the libraries work and are tested against the simulator. They
   have **not been tried on a physical keyboard yet**.
-- There is no HEH87 firmware here yet, only the libraries it needs.
+- The [firmware of the HEH87](../firmware) is written and passes its tests in an
+  emulated STM32F723. The board itself does not exist yet.
 - 12 of the 17 listed switches use flux values that their maker publishes, most of
   them measured on a 1.2 mm PCB. The others use a typical curve until somebody
   measures them.

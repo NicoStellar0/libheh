@@ -1,0 +1,29 @@
+[package]
+name = "heh87-firmware"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Firmware of the HEH87"
+
+[dependencies]
+heh87-board.workspace = true
+heh-protocol.workspace = true
+heh-keyboard.workspace = true
+heh-fx.workspace = true
+
+cortex-m.workspace = true
+cortex-m-rt = { workspace = true, features = ["set-vtor"] }
+critical-section = "1.2"
+static_cell = "2"
+stm32-metapac = { workspace = true, features = ["rt"] }
+
+embassy-executor = { version = "0.10", features = ["platform-cortex-m", "executor-interrupt"] }
+embassy-futures = "0.1"
+embassy-sync = "0.9"
+embassy-time = { version = "0.5", features = ["tick-hz-8_000"] }
+embassy-time-driver = "0.2"
+embassy-time-queue-utils = "0.3"
+embassy-usb = { version = "0.7", default-features = false, features = ["device", "high-speed"] }
+embassy-usb-driver = "0.3"
+embassy-usb-synopsys-otg = { version = "0.5", features = ["embassy-time"] }

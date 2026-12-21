@@ -1,0 +1,509 @@
+#!/usr/bin/env python3
+"""Runs the boot loader and the firmware on the emulated board:
+
+    cargo build --release && emulator/test.py [name of a test ...]
+"""
+
+import concurrent.futures
+import inspect
+import struct
+import sys
+import time
+import traceback
+import zlib
+
+from elftools.elf.elffile import ELFFile
+
+from board import FLASH, FLASH_SIZE, ROOT, TIM8, Board, Broken, Chip, need
+
+BUILT = ROOT / 'firmware/target/thumbv7em-none-eabihf/release'
+APP = 0x10000
+KEYBOARD, MEDIA, PAGE, PAGE_OUT = 1, 2, 3, 1
+REST, PRESSED = 2048, 3400
+CALIBRATED = 12_500
+SAVE, REVERT = 0x10, 0x11
+KEYS, PER_KEY, GLOW = 97, 97, 20
+
+
+def binary(name):
+    """Content of the flash from an ELF file, and its symbols."""
+    data, symbols = bytearray(), {}
+    with open(BUILT / name, 'rb') as f:
+        elf = ELFFile(f)
+        for segment in elf.iter_segments():
+            if segment['p_type'] == 'PT_LOAD' and segment['p_filesz']:
+                at = segment['p_paddr'] - FLASH
+                data.extend(b'\xff' * (at + segment['p_filesz'] - len(data)))
+                data[at:at + segment['p_filesz']] = segment.data()
+        for symbol in elf.get_section_by_name('.symtab').iter_symbols():
+            symbols[symbol.name] = symbol['st_value']
+    return data, symbols
+
+
+LOADER, _ = binary('heh87-loader')
+FIRMWARE, SYMBOLS = binary('heh87-firmware')
+need(len(LOADER) <= APP and FIRMWARE[:APP] == b'\xff' * APP, 'loader and firmware overlap')
+FIRMWARE = bytes(FIRMWARE[APP:])
+
+
+def crc8(data):
+    crc = 0
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = crc << 1 ^ (0x107 if crc & 0x80 else 0)
+    return crc
+
+
+class Computer:
+    """A board that is plugged in, seen from the computer."""
+
+    def __init__(self, chip=None, connect=True):
+        flash = bytearray(b'\xff' * FLASH_SIZE)
+        flash[:len(LOADER)] = LOADER
+        flash[APP:APP + len(FIRMWARE)] = FIRMWARE
+        self.board, self.sequence = Board(flash, chip or Chip()), 0
+        self.boot()
+        if connect:
+            self.connect()
+
+    @property
+    def usb(self):
+        return self.board.usb
+
+    def boot(self, millions=400):
+        """Run until keys are scanned. `False` if it starts again before that."""
+        for _ in range(millions):
+            self.board.run(1_000_000)
+            if self.board.restarted:
+                return False
+            if self.board.get(TIM8) & 1:
+                return True
+        raise Broken('the firmware does not start')
+
+    def restart(self, **more):
+        self.board.reset()
+        need(self.boot(**more), 'restarts at once')
+        self.connect()
+
+    def connect(self):
+        self.device, self.config = self.usb.enumerate()
+
+    def value(self, name):
+        return struct.unpack('<I', self.board.uc.mem_read(SYMBOLS[name], 4))[0]
+
+    def calibrate(self):
+        """Wait until a new keyboard knows its sensors at rest."""
+        self.board.frames(CALIBRATED, 100)
+
+    # Keys
+
+    def report(self, patience=80):
+        return self.usb.read(KEYBOARD, patience)
+
+    def down(self, patience=80):
+        """Usages in the next report."""
+        r = self.report(patience)
+        if r is None:
+            return None
+        need(len(r) == 36, 'length of a report')
+        # Bytes 2 to 7 are for a BIOS that ignores the report descriptor.
+        return {0xE0 + n for n in range(8) if r[0] >> n & 1} | {n * 8 + bit for n, b in enumerate(r[8:]) for bit in range(8) if b >> bit & 1}
+
+    # Configuration
+
+    def ask(self, command, payload=b'', refused=0):
+        """Request to the configuration interface. Waits as the page does."""
+        for _ in range(500):
+            self.sequence = (self.sequence + 1) & 0xFF
+            packet = (bytes([command, self.sequence, 0, len(payload)]) + bytes(payload)).ljust(63, b'\0')
+            self.usb.write(PAGE_OUT, packet + bytes([crc8(packet)]))
+            reply = self.usb.read(PAGE)
+            need(reply is not None, f'no reply to {command:#x}')
+            need(len(reply) == 64 and crc8(reply[:63]) == reply[63], 'damaged reply')
+            need(reply[:2] == bytes([command, self.sequence]), 'reply to something else')
+            if reply[2] & 0x7F != 7:
+                need(reply[2] & 0x7F == refused, f'command {command:#x} gives status {reply[2] & 0x7F}')
+                return reply[4:4 + reply[3]]
+            self.board.frames(160, 5000)
+        raise Broken('busy forever')
+
+    def blob(self, blob, index, length):
+        out = b''
+        while len(out) < length:
+            out += self.ask(3, struct.pack('<BBHB', blob, index, len(out), min(48, length - len(out))))
+        return out
+
+    def variants(self):
+        """Keys that only exist in some layouts, with one that has them."""
+        length = struct.unpack('<H', self.ask(2)[22:24])[0]
+        d, at, found, always = self.blob(0, 0, length), 1, {}, set()
+        for _ in range(2):
+            at += 1 + d[at]
+        for n in range(d[at]):
+            shape = d[at + 1 + n * 11:][:11]
+            if shape[8] == 0xFF:
+                always.add(shape[0])
+            else:
+                found[shape[0]] = shape[8], (shape[9] & -shape[9]).bit_length() - 1
+        return {key: layout for key, layout in found.items() if key not in always}
+
+    def update(self, image, version=(9, 9, 9)):
+        header = b'HEHF' + b'HEH87'.ljust(20, b'\0') + bytes(version) + b'\0'
+        self.ask(0x40, header + struct.pack('<II', len(image), zlib.crc32(image)))
+        for at in range(0, len(image), 55):
+            self.ask(0x41, struct.pack('<I', at) + image[at:at + 55])
+        self.ask(0x42, b'SURE')
+
+    def until_restart(self, frames):
+        self.board.frames(frames)
+        need(self.board.restarted, 'it does not restart')
+
+    def installed(self):
+        return bytes(self.board.flash[APP:])
+
+
+# Tests
+
+
+def test_descriptors():
+    c = Computer()
+    d = c.device
+    need(d[2:4] >= b'\x00\x02' and d[7] == 64 and d[4] == 0, 'device descriptor')
+    config, interfaces, endpoints = c.config, [], {}
+    need(config[4] == 3 and config[7] & 0x20 and config[8] * 2 == 500, 'configuration')
+    at = 0
+    while at < len(config):
+        size, kind = config[at], config[at + 1]
+        if kind == 4:
+            interfaces.append(config[at + 5:at + 8])
+        elif kind == 5:
+            endpoints[config[at + 2]] = (config[at + 4] | config[at + 5] << 8, config[at + 6])
+        at += size
+    need(interfaces == [b'\x03\x01\x01', b'\x03\x00\x00', b'\x03\x00\x00'], 'three HID interfaces, one for BIOSes')
+    need(endpoints[0x81] == (64, 1), 'keys are not polled every 125 us')
+    need(set(endpoints) == {0x80 | KEYBOARD, 0x80 | MEDIA, 0x80 | PAGE, PAGE_OUT}, 'other endpoints than expected')
+    for text in range(1, 4):
+        s = c.usb.control(0x80, 6, 0x300 | text, 0x409, 255)
+        need(s and len(s) == s[0] > 4, 'text')
+    need(s[2:].decode('utf-16le') == struct.pack('>3I', *struct.unpack('<3I', bytes(range(12)))).hex().upper(), 'serial')
+    page = c.usb.control(0x81, 6, 0x2200, 2, 255)
+    need(page.hex() == '0648ff0901a101150026ff00750895400901810209019102c0', 'what the page looks for')
+    need(len(c.usb.control(0x81, 6, 0x2200, 0, 255)) == 49, 'keyboard report descriptor')
+
+
+def test_every_key():
+    """Each sensor of the PCB types what the keymap says."""
+    c = Computer()
+    keymap = struct.unpack('<97H', c.blob(1, 0, 2 * KEYS))
+    variants = c.variants()
+    need(12 <= len(variants) <= 30, 'layouts')
+    c.calibrate()
+    need(c.report(1) is None, 'something is typed by itself')
+    slowest = 0
+    for key in range(KEYS):
+        if key in variants:
+            c.ask(0x0B, bytes(variants[key]))
+        c.board.set(key, PRESSED)
+        usage = keymap[key]
+        plain = 4 <= usage <= 0xE7
+        before = c.board.frame
+        got = c.down(80 if plain else 10)
+        need(got == ({usage} if plain else None), f'key {key + 1} gives {got} instead of {usage:#x}')
+        slowest = max(slowest, c.board.frame - before) if plain else slowest
+        c.board.set(key, REST)
+        need(c.down(80 if plain else 10) == (set() if plain else None), f'key {key + 1} stays down')
+        c.board.frames(20)
+    need(keymap[0] == 0x29, 'the first key is Esc')
+    need(slowest <= 8, f'it takes {slowest} frames')
+    return f'at most {slowest * 125} us from the sensor to the computer'
+
+
+def test_many_keys():
+    c = Computer()
+    keymap = struct.unpack('<97H', c.blob(1, 0, 2 * KEYS))
+    variants = c.variants()
+    c.calibrate()
+    c.board.exact = True
+    plain = [key for key in range(KEYS) if 4 <= keymap[key] <= 0xE7 and key not in variants]
+    most = []
+    # Slow presses, so that all of the keys have something to do. No finger is
+    # as slow as this, and nobody has 60, but things fall on keyboards.
+    for keys in (plain[:10], plain):
+        c.board.frames(20)
+        c.board.uc.mem_write(SYMBOLS['SCAN_CYCLES_MAX'], bytes(4))
+        down = set()
+        for step in range(41):
+            for key in keys:
+                c.board.set(key, REST + (PRESSED - REST) * step // 40)
+            down = c.down(1) or down
+        while (more := c.down(20)) is not None:
+            down = more
+        need(down == {keymap[key] for key in keys}, 'not every key arrives')
+        most.append(c.value('SCAN_CYCLES_MAX'))
+        need((c.value('SCANS_SKIPPED') > 0) == (keys == plain), 'pauses only when it takes too long')
+        for key in keys:
+            c.board.set(key, REST)
+        while (more := c.down(20)) is not None:
+            down = more
+        need(down == set(), 'a key hangs')
+    need(c.value('SCAN_RESTARTS') == 0, 'the scan was interrupted')
+    need(most[0] < 24_000, f'{most[0]} instructions with ten keys')
+    return f'{most[0]} instructions per scan with 10 keys, {most[1]} with {len(plain)}, for 27000 cycles'
+
+
+def test_boot_protocol():
+    c = Computer()
+    c.calibrate()
+    need(c.usb.control(0xA1, 3, 0, 0, 1) == b'\x01', 'starts with the report protocol')
+    need(c.usb.control(0x21, 0x0B, 0, 0) is not None, 'boot protocol')
+    c.board.set(0, PRESSED)
+    need(c.report() == bytes([0, 0, 0x29, 0, 0, 0, 0, 0]), 'report for a BIOS')
+    need(c.usb.control(0x21, 9, 0x200, 0, b'\x02') is not None, 'Caps Lock light')
+    need(c.usb.control(0x21, 0x0A, 0, 0) is not None, 'idle')
+    c.usb.enumerate()
+    need(c.usb.control(0xA1, 3, 0, 0, 1) == b'\x01', 'a reset brings back the report protocol')
+
+
+def test_settings_survive():
+    c = Computer()
+    hello = c.ask(1)
+    need(hello[:6] == b'HEH1\x01\x00' and hello[9] == 2, 'Hello')
+    settings = bytearray(c.ask(6))
+    settings[7] = 23
+    c.ask(7, settings)
+    c.ask(4, struct.pack('<BBHH', 1, 0, 0, 0x1E))  # Esc becomes 1
+    c.ask(SAVE)
+    c.ask(0x13)
+    c.until_restart(8000)
+    c.restart()
+    need(c.ask(6)[7] == 23, 'the setting is lost')
+    c.calibrate()
+    c.board.set(0, PRESSED)
+    need(c.down() == {0x1E}, 'the keymap is lost')
+    need(c.installed()[:len(FIRMWARE)] == FIRMWARE, 'the firmware has changed')
+
+
+def test_without_flash_chip():
+    chip = Chip()
+    chip.present = False
+    c = Computer(chip)
+    started = c.board.instructions
+    c.calibrate()
+    c.board.set(0, PRESSED)
+    need(c.down() == {0x29}, 'no key')
+    c.ask(7, c.ask(6))
+    c.ask(1)
+    # Mostly waiting for the chip, two instructions per cycle: 0.6 s in the
+    # loader at 108 MHz, and as long in the firmware at 216 MHz.
+    need(started < 400e6, 'it takes too long to start')
+
+
+def current(chains):
+    return sum(sum(led) for chain in chains for led in chain) / 255 * 12
+
+
+def test_lights():
+    c = Computer()
+    b = c.board
+    b.frames(2000)
+    need(b.pictures and [len(x) for x in b.pictures[-1]] == [49, 48, 20], 'one colour for every LED')
+    need(55 <= len(b.pictures) * 8000 / b.frame <= 61, 'not 60 pictures per second')
+    # Everything as bright as it gets, in white.
+    for zone in (0, 1):
+        c.ask(9, bytes([zone, 1, 0, 255, 128, 0, 0, 255, 0, 0, 255]))
+    b.frames(1000)
+    most = current(b.pictures[-1])
+    need(500 < most <= 600, f'{most} mA')
+    red = b''.join(bytes([255, 0, 0]) for _ in range(10))
+    c.ask(0x30)
+    for zone, count in ((0, PER_KEY), (1, GLOW)):
+        for first in range(0, count, 10):
+            c.ask(0x31, bytes([zone, first]) + red[:3 * min(10, count - first)])
+    c.ask(0x31, bytes([0, 49, 0, 255, 0]))
+    b.frames(300)
+    chains = b.pictures[-1]
+    need(all(r and not g and not bl for r, g, bl in chains[0] + chains[2]), 'red on both chains')
+    need(chains[1][0][1] and not chains[1][0][0] and chains[1][1][0], 'LED 50 is the first one of the second chain')
+    c.ask(0x32)
+    # Too hot.
+    b.heat(300)
+    b.frames(300)
+    need(not b.pin('PE0') and not b.pin('PE1'), 'the LEDs stay on in the heat')
+    b.heat(2048)
+    b.frames(300)
+    need(b.pin('PE0') and b.pin('PE1') and current(b.pictures[-1]) > 500, 'they come back')
+    # One zone off.
+    c.ask(9, bytes([1, 0, 0, 255, 128, 0, 0, 255, 0, 0, 255]))
+    b.frames(300)
+    need(b.pin('PE0') and not b.pin('PE1') and not b.pictures[-1][2], 'underglow off')
+    return f'at most {most:.0f} mA'
+
+
+def test_sleep():
+    c = Computer()
+    b = c.board
+    c.calibrate()
+    c.usb.event(11)
+    b.frames(300)
+    need(not b.pin('PE0') and not b.pin('PE1'), 'the LEDs stay on in standby')
+    b.set(0, PRESSED)
+    b.frames(100)
+    need(not c.usb.wakeups, 'wakes a computer that has not allowed it')
+    b.set(0, REST)
+    b.frames(100)
+    c.usb.event(31)
+    b.frames(300)
+    need(b.pin('PE0'), 'the LEDs stay off')
+    while c.report(20) is not None:
+        pass
+    need(c.usb.control(0, 3, 1) is not None, 'waking cannot be allowed')
+    c.usb.event(11)
+    b.frames(100)
+    b.set(0, PRESSED)
+    b.frames(200)
+    need(c.usb.wakeups == 1, 'a key does not wake the computer')
+    c.usb.event(31)
+    b.set(0, REST)
+    b.frames(100)
+    last = None
+    while (more := c.down(40)) is not None:
+        last = more
+    need(last in (None, set()), 'the key hangs')
+    b.set(1, PRESSED)
+    need(c.down() == {0x3A}, 'no keys after waking up')
+
+
+def test_scan_recovers():
+    c = Computer()
+    c.calibrate()
+    for n in range(1, 4):
+        c.board.overrun()
+        c.board.frames(5)
+        need(c.value('SCAN_RESTARTS') == n, 'nobody notices the lost sample')
+        c.board.set(5, PRESSED)
+        need(c.down(), 'no keys afterwards')
+        c.board.set(5, REST)
+        need(c.down() == set(), 'the key hangs')
+
+
+def test_cable():
+    """Bus resets and a second computer."""
+    c = Computer()
+    c.calibrate()
+    c.board.set(0, PRESSED)
+    need(c.down() == {0x29}, 'no key')
+    for _ in range(3):
+        c.usb.enumerate()
+        c.ask(1)
+        need(c.down() in (None, {0x29}), 'the held key')
+    c.board.set(0, REST)
+    need(c.down() == set(), 'the key hangs')
+
+
+def test_update():
+    c = Computer()
+    settings = bytearray(c.ask(6))
+    settings[7] = 23
+    c.ask(7, settings)
+    c.ask(SAVE)
+    image = FIRMWARE + bytes(range(256)) * 9 + b'end'
+    c.update(image)
+    c.until_restart(8000)
+    need(c.installed()[:len(FIRMWARE)] == FIRMWARE, 'changed too early')
+    c.restart()
+    need(c.installed()[:len(image)] == image, 'the update is not installed')
+    need(c.ask(6)[7] == 23, 'the update has lost the settings')
+    c.board.frames(6 * 8000, 100)
+    for _ in range(7):
+        c.restart()
+    need(c.installed()[:len(image)] == image, 'the update has not stayed')
+    return f'{c.board.chip.erases} sectors erased'
+
+
+def restarting():
+    """An image that starts, and does nothing but start again."""
+    # ldr r0, =AIRCR; ldr r1, =SYSRESETREQ; str r1, [r0]; b .
+    code = bytes.fromhex('0148 0249 0160 fee7') + struct.pack('<II', 0xE000ED0C, 0x05FA0004)
+    return struct.pack('<II', 0x20040000, FLASH + APP + 9) + code
+
+
+def test_broken_update():
+    """It gives way to the old firmware."""
+    c = Computer()
+    old, image = c.installed(), restarting()
+    c.update(image)
+    c.until_restart(8000)
+    starts = 1
+    c.board.reset()
+    while not c.boot():
+        need(c.installed()[:len(image)] == image, 'the update is not installed')
+        starts += 1
+        need(starts < 10, 'the old firmware never comes back')
+        c.board.reset()
+    need(c.installed() == old, 'the old firmware is damaged')
+    c.connect()
+    c.ask(1)
+    return f'back at start {starts}'
+
+
+def test_power_cut():
+    """Power fails in the worst moments while the loader copies."""
+    c = Computer()
+    b, old, image = c.board, c.installed(), restarting() + bytes(20_000)
+
+    def cut(when, step=20_000):
+        b.reset()
+        for _ in range(100_000):
+            b.run(step)
+            need(not b.restarted, 'the moment has passed')
+            if when():
+                return
+        raise Broken('the moment never comes')
+
+    c.update(image)
+    c.until_restart(8000)
+    before = b.chip.erases
+    cut(lambda: b.chip.erases == before + 50)  # in the middle of the backup
+    need(c.installed() == old, 'no backup, but already something new')
+    cut(lambda: c.installed()[:8] == b'\xff' * 8, 1000)  # erased, and nothing else is there yet
+    cut(lambda: c.installed()[:10_000] == image[:10_000], 1000)
+    need(c.installed()[:len(image)] != image, 'that was too late')
+    b.reset()
+    need(not c.boot(), 'the update is not started')
+    need(c.installed()[:len(image)] == image, 'the update is not installed')
+    for _ in range(4):
+        b.reset()
+        need(not c.boot(), 'given up too early')
+    half = len(FIRMWARE) // 2
+    for _ in range(2):  # on the way back to the old one
+        cut(lambda: c.installed()[:half] == old[:half])
+        need(c.installed() != old, 'that was too late')
+    b.reset()
+    need(c.boot() and c.installed() == old, 'the old firmware is damaged')
+
+
+def run(name):
+    began = time.time()
+    try:
+        return True, name, globals()[name](), time.time() - began
+    except Exception:
+        return False, name, traceback.format_exc(), time.time() - began
+
+
+def main():
+    tests = [n for n, f in globals().items() if n.startswith('test_') and inspect.isfunction(f)]
+    wanted = sys.argv[1:]
+    tests = [n for n in tests if not wanted or n.removeprefix('test_') in wanted]
+    tests.sort(key=lambda n: n != 'test_update')  # the longest one
+    failed = 0
+    with concurrent.futures.ProcessPoolExecutor() as pool:
+        for done in concurrent.futures.as_completed([pool.submit(run, n) for n in tests]):
+            fine, name, text, seconds = done.result()
+            failed += not fine
+            print('ok    ' if fine else 'FAILED', name, f'{seconds:.1f} s', text or '', flush=True)
+    sys.exit(failed or not tests)
+
+
+if __name__ == '__main__':
+    main()
