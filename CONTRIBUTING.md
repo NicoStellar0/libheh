@@ -59,6 +59,8 @@ cargo build -p heh-sim --example pipe
 node e2e/check.js
 ```
 
+Vercel builds every push to `main` and puts it on <https://heh87.vercel.app>.
+
 Some rules that keep the project healthy:
 
 - `heh-protocol`, `heh-core` and `heh-fx` without its `compiler` feature stay
