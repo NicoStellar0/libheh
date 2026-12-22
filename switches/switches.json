@@ -78,5 +78,555 @@
     "id": 17, "maker": "Akko", "name": "AstroAim", "travel_mm": 3.5,
     "rest_gauss": 95, "bottom_gauss": 580, "pcb_mm": 1.6,
     "source": "https://akkogear.eu/products/akko-astroaim-magnetic-switch"
+  },
+  {
+    "id": 18, "maker": "Gateron", "name": "Magnetic Jade Max", "travel_mm": 3.5,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-max-switch-set"
+  },
+  {
+    "id": 19, "maker": "Gateron", "name": "Magnetic Jade Pro Dual-SMD", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-pro-dual-smd-switch"
+  },
+  {
+    "id": 20, "maker": "Gateron", "name": "Magnetic Jade Delta", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-delta-switch"
+  },
+  {
+    "id": 21, "maker": "Gateron", "name": "Magnetic Jade Emerald, tactile", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-emerald-switch-set"
+  },
+  {
+    "id": 22, "maker": "Gateron", "name": "Magnetic Jade Ruby", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-ruby-switch"
+  },
+  {
+    "id": 23, "maker": "Gateron", "name": "Magnetic Jade Sakura", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-sakura-he-switch-set"
+  },
+  {
+    "id": 24, "maker": "Gateron", "name": "Magnetic Jade Dragon", "travel_mm": 3.2,
+    "rest_gauss": 122, "bottom_gauss": 550, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-dragon-he-switch-set"
+  },
+  {
+    "id": 25, "maker": "Gateron", "name": "Magnetic Jade Attraction", "travel_mm": 3.2,
+    "rest_gauss": 150, "bottom_gauss": 570, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-jade-attraction-he-switch-set"
+  },
+  {
+    "id": 26, "maker": "Gateron", "name": "Magnetic Jade Mini E, dual rail", "travel_mm": 3.5,
+    "source": "https://www.gateron.com/products/gateron-dual-rail-magnetic-jade-mini-e-switch"
+  },
+  {
+    "id": 27, "maker": "Gateron", "name": "Magnetic Green Dragon", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-green-dragon-switch-set"
+  },
+  {
+    "id": 28, "maker": "Gateron", "name": "Magnetic Moonlight", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-moonlight-he-switch"
+  },
+  {
+    "id": 29, "maker": "Gateron", "name": "Magnetic Orchid", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-orchid-switch-set"
+  },
+  {
+    "id": 30, "maker": "Gateron", "name": "Magnetic Spark", "travel_mm": 3.2,
+    "rest_gauss": 122, "bottom_gauss": 550, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-spark-switch"
+  },
+  {
+    "id": 31, "maker": "Gateron", "name": "Magnetic Black Lotus", "travel_mm": 4.0,
+    "rest_gauss": 100, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-magnetic-black-lotus-he-switch-set"
+  },
+  {
+    "id": 32, "maker": "Gateron", "name": "Magnetic Genty Silent", "travel_mm": 3.7,
+    "source": "https://www.gateron.com/products/gateron-magnetic-genty-silent-switch"
+  },
+  {
+    "id": 33, "maker": "Gateron", "name": "KS-37B Magnetic Fox", "travel_mm": 4.0,
+    "source": "https://www.gateron.com/products/gateron-magnetic-fox-switch-set"
+  },
+  {
+    "id": 34, "maker": "Gateron", "name": "KS-20 Magnetic Orange", "travel_mm": 4.1,
+    "rest_gauss": 102, "bottom_gauss": 905,
+    "source": "https://divinikey.com/products/gateron-magnetic-orange-linear-switches"
+  },
+  {
+    "id": 35, "maker": "Gateron", "name": "Milky Yellow HE", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700,
+    "source": "https://divinikey.com/products/gateron-milky-yellow-he-switches"
+  },
+  {
+    "id": 36, "maker": "Gateron", "name": "Apollo, with MCHOSE", "travel_mm": 3.1,
+    "rest_gauss": 120, "bottom_gauss": 570, "pcb_mm": 1.2,
+    "source": "https://mechkeys.com/products/gateron-x-mchose-apollo-magnetic-switch"
+  },
+  {
+    "id": 37, "maker": "Gateron", "name": "Dawn, dual rail", "travel_mm": 4.0,
+    "source": "https://mechanicalkeyboards.com/products/gateron-dawn-dual-rail-magnetic-linear-switches"
+  },
+  {
+    "id": 38, "maker": "Gateron", "name": "Nebula, dual rail", "travel_mm": 4.0,
+    "source": "https://mechanicalkeyboards.com/products/gateron-nebula-dual-rail-40g-linear-magnetic-he-switches"
+  },
+  {
+    "id": 39, "maker": "Gateron", "name": "Aurora, dual rail", "travel_mm": 4.0,
+    "source": "https://mechanicalkeyboards.com/products/gateron-aurora-dual-rail-magnetic-linear-switches"
+  },
+  {
+    "id": 40, "maker": "Gateron", "name": "Low Profile Magnetic Jade", "travel_mm": 3.5,
+    "source": "https://www.gateron.com/products/gateron-low-profile-magnetic-jade-switch"
+  },
+  {
+    "id": 41, "maker": "Gateron", "name": "Low Profile Magnetic Jade Pro", "travel_mm": 3.5,
+    "source": "https://www.gateron.com/products/gateron-full-pom-low-profile-magnetic-jade-pro-switch-set"
+  },
+  {
+    "id": 42, "maker": "Everfree", "name": "Magnetic Cloud", "travel_mm": 3.5,
+    "rest_gauss": 105, "bottom_gauss": 680, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-sub-brand-everfree-magnetic-cloud-series-switch-set"
+  },
+  {
+    "id": 43, "maker": "Everfree", "name": "Magnetic Lucid", "travel_mm": 3.5,
+    "rest_gauss": 120, "bottom_gauss": 700, "pcb_mm": 1.2,
+    "source": "https://www.gateron.com/products/gateron-sub-brand-everfree-magnetic-lucid-series-switch-set"
+  },
+  {
+    "id": 44, "maker": "TTC", "name": "Magneto (King of Magnetic)", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://zkeebs.com/products/ttc-magneto-linear-switches"
+  },
+  {
+    "id": 45, "maker": "TTC", "name": "RGB Magneto", "travel_mm": 3.4,
+    "source": "https://diykey.net/products/ttc-rgb-king-of-magnetic-switch-hall-effect-switches"
+  },
+  {
+    "id": 46, "maker": "TTC", "name": "POM King of Magnetic", "travel_mm": 3.4,
+    "rest_gauss": 100, "bottom_gauss": 640,
+    "source": "https://mechanicalkeyboards.com/products/ttc-pom-king-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 47, "maker": "TTC", "name": "Flip King of Magnetic", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://diykey.net/products/ttc-flip-king-of-magnetic-switch-flip-king-of-magnetic-switch"
+  },
+  {
+    "id": 48, "maker": "TTC", "name": "Pro KOM Magneto", "travel_mm": 3.4,
+    "source": "https://kbd.news/switch/TTC-Pro-KOM-HE-Magneto-switch-542.html"
+  },
+  {
+    "id": 49, "maker": "TTC", "name": "Honey King", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://diykey.net/products/ttc-love-magnetic-switch-rgb"
+  },
+  {
+    "id": 50, "maker": "TTC", "name": "RGB King Purple Heart", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://zkeebs.com/products/ttc-rgb-purple-heart-he-switches"
+  },
+  {
+    "id": 51, "maker": "TTC", "name": "Tai'e Sword", "travel_mm": 3.4,
+    "rest_gauss": 100, "bottom_gauss": 640, "pcb_mm": 1.2,
+    "source": "https://diykey.net/products/ttc-taie-sword-magnetic-switches"
+  },
+  {
+    "id": 52, "maker": "TTC", "name": "Poseidon", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://torontokeyboardman.ca/products/ttc-poseidon-he-magnetic-switch"
+  },
+  {
+    "id": 53, "maker": "TTC", "name": "Helios", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://zkeebs.com/products/ttc-helios-he-magnetic-switch"
+  },
+  {
+    "id": 54, "maker": "TTC", "name": "Uranus Standard", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechkeys.com/products/ttc-uranus-magnetic-switches"
+  },
+  {
+    "id": 55, "maker": "TTC", "name": "Uranus SE", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechkeys.com/products/ttc-uranus-magnetic-switches"
+  },
+  {
+    "id": 56, "maker": "TTC", "name": "Uranus eSports", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechkeys.com/products/ttc-uranus-magnetic-switches"
+  },
+  {
+    "id": 57, "maker": "TTC", "name": "Dragon Lord", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechanicalkeyboards.com/products/ttc-dragon-lord-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 58, "maker": "TTC", "name": "Snow", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechanicalkeyboards.com/products/ttc-snow-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 59, "maker": "TTC", "name": "White Horse RGB", "travel_mm": 3.45,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechanicalkeyboards.com/products/ttc-white-horse-rgb-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 60, "maker": "TTC", "name": "Black Horse RGB", "travel_mm": 3.45,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechanicalkeyboards.com/products/ttc-black-horse-rgb-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 61, "maker": "TTC", "name": "Noble Horse, with MCHOSE", "travel_mm": 3.45,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://torontokeyboardman.ca/products/ttc-noble-horse-he-magnetic-switch"
+  },
+  {
+    "id": 62, "maker": "TTC", "name": "KTEK New Star", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechanicalkeyboards.com/products/ttc-ktek-new-star-magnetic-switch"
+  },
+  {
+    "id": 63, "maker": "TTC", "name": "Camouflage", "travel_mm": 3.4,
+    "rest_gauss": 90, "bottom_gauss": 480,
+    "source": "https://mechkeys.com/products/ttc-camouflage-magnetic"
+  },
+  {
+    "id": 64, "maker": "TTC", "name": "Zero35", "travel_mm": 3.4,
+    "source": "https://kbd.news/switch/TTC-Zero35-HE-switch-551.html"
+  },
+  {
+    "id": 65, "maker": "TTC", "name": "Golden Magnetic", "travel_mm": 3.5,
+    "source": "https://kbd.news/switch/TTC-Golden-Magnetic-switch-525.html"
+  },
+  {
+    "id": 66, "maker": "Kailh", "name": "Moon", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://www.kailhswitch.com/mechanical-keyboard-switches/key-switches/kailh-moon-magnetic-switch.html"
+  },
+  {
+    "id": 67, "maker": "Kailh", "name": "Star", "travel_mm": 3.5,
+    "rest_gauss": 100, "bottom_gauss": 640, "pcb_mm": 1.2,
+    "source": "https://diykey.net/products/kailh-star-magnetic-switch-0-01mm-ultra-precision-0-125ms-zero-latency-execution"
+  },
+  {
+    "id": 68, "maker": "Kailh", "name": "Star Mini, low profile", "travel_mm": 2.8,
+    "rest_gauss": 100, "bottom_gauss": 600, "pcb_mm": 1.6,
+    "source": "https://www.kailhswitch.com/mechanical-keyboard-switches/low-profile-key-switches/kailh-galaxy-series-star-magnetic-mini-switch.html"
+  },
+  {
+    "id": 69, "maker": "Kailh", "name": "Aurora Green", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://www.kailhswitch.com/mechanical-keyboard-switches/light-aurora-series-magnetic-switch-aurora.html"
+  },
+  {
+    "id": 70, "maker": "Kailh", "name": "Lime", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://www.kailhswitch.com/mechanical-keyboard-switches/lime-magnetic-linear-keyboard-switch.html"
+  },
+  {
+    "id": 71, "maker": "Kailh", "name": "Lychee", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://www.kailhswitch.com/mechanical-keyboard-switches/lychee-magnetic-linear-keyboard-switch.html"
+  },
+  {
+    "id": 72, "maker": "Kailh", "name": "HyperMyth", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://mechkeys.com/products/kailh-hyper-myth-magnetic-switches"
+  },
+  {
+    "id": 73, "maker": "Kailh", "name": "Magnetic God", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://diykey.net/products/kailh-quick-trigger-gaming-and-esports-specific-rgb-magnetic-switches"
+  },
+  {
+    "id": 74, "maker": "Kailh", "name": "Flame", "travel_mm": 3.8,
+    "source": "https://diykey.net/products/kailh-flame-switch-hifi-magnetic-switches"
+  },
+  {
+    "id": 75, "maker": "Kailh", "name": "Mistral", "travel_mm": 3.8,
+    "source": "https://diykey.net/products/kailh-mistral-switch-magnetic-switches-hifi"
+  },
+  {
+    "id": 76, "maker": "Kailh", "name": "Sakura Pink Magnetic", "travel_mm": 4.0,
+    "source": "https://en.akkogear.com/product/akko-mod007b-he-mechanical-keyboard/"
+  },
+  {
+    "id": 77, "maker": "Akko", "name": "Cream Yellow Magnetic", "travel_mm": 4.0,
+    "source": "https://en.akkogear.com/product/akko-mod007b-he-mechanical-keyboard/"
+  },
+  {
+    "id": 78, "maker": "Wuque Studio", "name": "WS Dash", "travel_mm": 3.5,
+    "source": "https://divinikey.com/products/wuque-dash-he-switches"
+  },
+  {
+    "id": 79, "maker": "Wuque Studio", "name": "WS Flux Clacky", "travel_mm": 3.5,
+    "rest_gauss": 115, "bottom_gauss": 635,
+    "source": "https://mechanicalkeyboards.com/products/wuque-studio-flux-clacky-linear-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 80, "maker": "Wuque Studio", "name": "WS Flux Clacky RGB", "travel_mm": 3.5,
+    "source": "https://diykey.net/products/wuque-studio-flux-clacky-magnetic-switch-rgb"
+  },
+  {
+    "id": 81, "maker": "Wuque Studio", "name": "WS Flux Clacky Green RGB", "travel_mm": 3.5,
+    "source": "https://diykey.net/products/wuque-studio-flux-clacky-green-rgb-magnetic-switch"
+  },
+  {
+    "id": 82, "maker": "Wuque Studio", "name": "WS Flux Deep Clacky", "travel_mm": 3.5,
+    "rest_gauss": 115, "bottom_gauss": 750, "pcb_mm": 1.2,
+    "source": "https://diykey.net/products/wuque-studio-flux-deep-clacky-magnetic-switch"
+  },
+  {
+    "id": 83, "maker": "Wuque Studio", "name": "WS Flux Cullinan Diamond", "travel_mm": 3.5,
+    "rest_gauss": 115, "bottom_gauss": 635, "pcb_mm": 1.6,
+    "source": "https://diykey.net/products/wuque-studio-flux-cullinan-diamond-magnetic-switch"
+  },
+  {
+    "id": 84, "maker": "Wuque Studio", "name": "WS Flux Star Kiss", "travel_mm": 3.5,
+    "rest_gauss": 115, "bottom_gauss": 635, "pcb_mm": 1.6,
+    "source": "https://diykey.net/products/wuque-studio-flux-star-kiss-linear-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 85, "maker": "Wuque Studio", "name": "WS Flux Heart of the Ocean", "travel_mm": 3.5,
+    "rest_gauss": 115, "bottom_gauss": 635,
+    "source": "https://mechanicalkeyboards.com/products/wuque-studio-flux-heart-of-the-ocean-linear-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 86, "maker": "Wuque Studio", "name": "WS Flux Tears of the Sun", "travel_mm": 3.5,
+    "source": "https://diykey.net/products/wuque-studio-flux-tears-of-the-sun-linear-plate-mount-magnetic-he-switch"
+  },
+  {
+    "id": 87, "maker": "GEON", "name": "Raptor HE", "travel_mm": 4.0,
+    "source": "https://geon.works/products/raptor-he-gaming-switch"
+  },
+  {
+    "id": 88, "maker": "GEON", "name": "Raptor HE V2", "travel_mm": 3.4,
+    "source": "https://geon.works/products/raptor-he-v2-gaming-switch"
+  },
+  {
+    "id": 89, "maker": "GEON", "name": "Strike HE, clicky", "travel_mm": 3.5,
+    "source": "https://geon.works/products/strike-he-switch"
+  },
+  {
+    "id": 90, "maker": "GEON", "name": "Lucifer HE", "travel_mm": 3.8,
+    "rest_gauss": 160, "bottom_gauss": 720,
+    "source": "https://divinikey.com/products/geon-lucifer-he-switch"
+  },
+  {
+    "id": 91, "maker": "AEBoards", "name": "Raeds HE", "travel_mm": 3.9,
+    "rest_gauss": 100, "bottom_gauss": 900,
+    "source": "https://mechanicalkeyboards.com/products/aeboards-raeds-he-switch-35-pack"
+  },
+  {
+    "id": 92, "maker": "AEBoards", "name": "Raeds HE V2", "travel_mm": 3.5,
+    "rest_gauss": 100, "bottom_gauss": 900,
+    "source": "https://mechanicalkeyboards.com/products/aeboards-raeds-he-v2-55g-switch-35-pack"
+  },
+  {
+    "id": 93, "maker": "Owlab", "name": "Ti HE", "travel_mm": 3.4,
+    "rest_gauss": 120, "bottom_gauss": 750,
+    "source": "https://divinikey.com/products/owlab-ti-he-linear-switches"
+  },
+  {
+    "id": 94, "maker": "HMX", "name": "Crystal HE", "travel_mm": 3.3,
+    "rest_gauss": 140, "bottom_gauss": 900,
+    "source": "https://mechanicalkeyboards.com/products/hmx-crystal-magnetic-he-plate-mount-switch"
+  },
+  {
+    "id": 95, "maker": "HMX", "name": "Blush Charm SP HE", "travel_mm": 3.35,
+    "rest_gauss": 90, "bottom_gauss": 480, "pcb_mm": 1.6,
+    "source": "https://unikeyboards.com/products/hmx-blush-charm-sp-hall-effect-switch-factory-lubed-35pcs"
+  },
+  {
+    "id": 96, "maker": "AGS", "name": "Radiant HE", "travel_mm": 3.4,
+    "rest_gauss": 140, "bottom_gauss": 900,
+    "source": "https://unikeyboards.com/products/ags-radiant-he-magnetic-switches"
+  },
+  {
+    "id": 97, "maker": "Duhuk", "name": "Lumia On Point HE", "travel_mm": 3.3,
+    "rest_gauss": 140, "bottom_gauss": 900,
+    "source": "https://unikeyboards.com/products/duhuk-lumia-on-point-he-magnetic-switch-10pcs"
+  },
+  {
+    "id": 98, "maker": "Wingtree", "name": "Yuci HE", "travel_mm": 3.6,
+    "rest_gauss": 85, "bottom_gauss": 650,
+    "source": "https://unikeyboards.com/products/wingtree-yuci-he-magnetic-gaming-switch-factory-lubed-10pcs"
+  },
+  {
+    "id": 99, "maker": "KTT", "name": "Aqua Prime Magnetic", "travel_mm": 3.5,
+    "rest_gauss": 90, "bottom_gauss": 520,
+    "source": "https://mechanicalkeyboards.com/products/ktt-aqua-prime-magnetic-linear-plate-mount-switch"
+  },
+  {
+    "id": 100, "maker": "KTT", "name": "Nebula Magnetic", "travel_mm": 3.7,
+    "rest_gauss": 80, "bottom_gauss": 700,
+    "source": "https://mechanicalkeyboards.com/products/ktt-nebula-magnetic-linear-plate-mount-switch"
+  },
+  {
+    "id": 101, "maker": "Moyu Studio", "name": "Yurui HE", "travel_mm": 3.6,
+    "source": "https://divinikey.com/products/moyu-studio-yurui-he-linear-switches"
+  },
+  {
+    "id": 102, "maker": "Gugu", "name": "Black Knight HE", "travel_mm": 3.6,
+    "source": "https://zkeebs.com/products/gugu-black-knight-hall-effect-magnetic-linear-switches"
+  },
+  {
+    "id": 103, "maker": "Durock", "name": "Rock HE", "travel_mm": 3.4,
+    "source": "https://lumekeebs.com/products/durock-rock-he-hall-effect-switches"
+  },
+  {
+    "id": 104, "maker": "Everglide", "name": "Skyline HE", "travel_mm": 3.5,
+    "source": "https://thoccexchange.com/products/everglide-skyline-magnetic-switch-10-pack"
+  },
+  {
+    "id": 105, "maker": "Everglide", "name": "Siren HE", "travel_mm": 3.4,
+    "source": "https://thoccexchange.com/products/everglide-siren-magnetic-switch-10-pack"
+  },
+  {
+    "id": 106, "maker": "Everglide", "name": "Master HE", "travel_mm": 3.5,
+    "source": "https://zkeebs.com/products/everglide-master-hall-effect-magnetic-linear-switches"
+  },
+  {
+    "id": 107, "maker": "Everglide", "name": "Rice Pudding HE", "travel_mm": 3.5,
+    "source": "https://zkeebs.com/products/everglide-rice-pudding-magnetic-linear-switches"
+  },
+  {
+    "id": 108, "maker": "Everglide", "name": "Sticky Rice V2 HE", "travel_mm": 3.5,
+    "source": "https://zkeebs.com/products/everglide-sticky-rice-magnetic-linear-switches"
+  },
+  {
+    "id": 109, "maker": "Everglide", "name": "Cullinan HE", "travel_mm": 3.6,
+    "source": "https://torontokeyboardman.ca/products/everglide-cullinan-he-switch"
+  },
+  {
+    "id": 110, "maker": "Everglide", "name": "WuKong HE", "travel_mm": 3.4,
+    "source": "https://torontokeyboardman.ca/products/everglide-wukong-high-performance-he-magnetic-switch"
+  },
+  {
+    "id": 111, "maker": "Neo", "name": "Lavender HE", "travel_mm": 3.5,
+    "source": "https://zkeebs.com/products/neo-lavender-he-magnetic-linear-switches"
+  },
+  {
+    "id": 112, "maker": "Mathew", "name": "Silent HE", "travel_mm": 3.85,
+    "source": "https://zkeebs.com/products/mathew-silent-hall-effect-linear-switches"
+  },
+  {
+    "id": 113, "maker": "Omnitype", "name": "OT Heron HE", "travel_mm": 3.3,
+    "source": "https://kbd.news/switch/Omnitype-OT-Heron-HE-switch-538.html"
+  },
+  {
+    "id": 114, "maker": "Haimu", "name": "Snow Silent HE", "travel_mm": 3.85,
+    "source": "https://kbd.news/switch/Haimu-Snow-Silent-HE-switch-502.html"
+  },
+  {
+    "id": 115, "maker": "Haimu", "name": "Moonlight Silent HE, tactile", "travel_mm": 3.5,
+    "source": "https://thoccexchange.com/products/haimu-moonlight-silent-tactile-magnetic-switch-10-pack"
+  },
+  {
+    "id": 116, "maker": "XVX", "name": "Whisper HE/EC, silent", "travel_mm": 3.5,
+    "rest_gauss": 100, "bottom_gauss": 900,
+    "source": "https://torontokeyboardman.ca/products/xvx-whisper-he-ec-2-in-1-magnetic-silent-switch"
+  },
+  {
+    "id": 117, "maker": "GravaStar", "name": "UFO", "travel_mm": 3.5,
+    "rest_gauss": 100, "bottom_gauss": 600, "pcb_mm": 1.6,
+    "source": "https://www.gravastar.com/products/gravastar-ufo-magnetic-switch-hall-effect-gaming-switches"
+  },
+  {
+    "id": 118, "maker": "GravaStar", "name": "UFO Buttiful", "travel_mm": 3.5,
+    "rest_gauss": 100, "bottom_gauss": 600, "pcb_mm": 1.6,
+    "source": "https://www.gravastar.com/products/ufo-buttify-magnetic-switch-hall-effect-gaming-switches"
+  },
+  {
+    "id": 119, "maker": "UR Studio", "name": "Ice Magnetic R2", "travel_mm": 3.3,
+    "rest_gauss": 120, "bottom_gauss": 750,
+    "source": "https://kbd.fans/products/ur-ice-magnetic-r2-switches"
+  },
+  {
+    "id": 120, "maker": "UR Studio", "name": "Ice Magnetic GT", "travel_mm": 3.6,
+    "source": "https://torontokeyboardman.ca/products/ur-studio-ice-gt-he-magnetic-switch"
+  },
+  {
+    "id": 121, "maker": "UR Studio", "name": "Ice Magnetic Ultra R2", "travel_mm": 3.5,
+    "source": "https://torontokeyboardman.ca/products/ur-studio-ice-ultra-he-switch"
+  },
+  {
+    "id": 122, "maker": "UGaming", "name": "Mount Tai GT", "travel_mm": 3.4,
+    "rest_gauss": 100, "bottom_gauss": 640, "pcb_mm": 1.2,
+    "source": "https://kbd.fans/products/mount-tai-gt-he-magnetic-switches"
+  },
+  {
+    "id": 123, "maker": "UGaming", "name": "Pink Mount Tai GT", "travel_mm": 3.5,
+    "source": "https://torontokeyboardman.ca/products/pink-mount-tai-gt-he-magnetic-switch"
+  },
+  {
+    "id": 124, "maker": "Unionwell", "name": "Ice Shine HE", "travel_mm": 3.2,
+    "source": "https://torontokeyboardman.ca/products/unionwell-ice-shine-he-switch"
+  },
+  {
+    "id": 125, "maker": "Unionwell", "name": "Snow Shine HE", "travel_mm": 3.2,
+    "source": "https://torontokeyboardman.ca/products/unionwell-snow-shine-he-switch"
+  },
+  {
+    "id": 126, "maker": "Huano", "name": "Omega HE", "travel_mm": 3.5,
+    "rest_gauss": 80, "bottom_gauss": 470,
+    "source": "https://mechkeys.com/products/huano-omega-magnetic-switch"
+  },
+  {
+    "id": 127, "maker": "Huano", "name": "Sakura HE", "travel_mm": 3.6,
+    "rest_gauss": 90, "bottom_gauss": 500, "pcb_mm": 1.6,
+    "source": "https://torontokeyboardman.ca/products/huano-sakura-he-magnetic-switch"
+  },
+  {
+    "id": 128, "maker": "Huano", "name": "Starry Pupil HE", "travel_mm": 3.6,
+    "source": "https://torontokeyboardman.ca/products/huano-starry-pupil-he-magnetic-switch"
+  },
+  {
+    "id": 129, "maker": "Phylina", "name": "Lightning Magnetic", "travel_mm": 3.3,
+    "rest_gauss": 120, "bottom_gauss": 750,
+    "source": "https://mechkeys.com/products/phylina-lightning-magnetic-switch"
+  },
+  {
+    "id": 130, "maker": "Titan Nation", "name": "Miami Magnetic", "travel_mm": 3.5,
+    "rest_gauss": 95, "bottom_gauss": 580,
+    "source": "https://mechkeys.com/products/titan-nation-miami-magnetic-switches"
+  },
+  {
+    "id": 131, "maker": "Epomaker", "name": "Creamy Jade Magnetic", "travel_mm": 3.5,
+    "rest_gauss": 95, "bottom_gauss": 580,
+    "source": "https://epomaker.com/products/epomaker-creamy-jade-magnetic-switch-set"
+  },
+  {
+    "id": 132, "maker": "Outemu", "name": "Silent Peach Magnetic", "travel_mm": 3.5,
+    "rest_gauss": 95, "bottom_gauss": 580, "pcb_mm": 1.6,
+    "source": "https://ymdkey.com/products/outemu-peach-silent-magnetic-switch-40g-linear-pre-lubed-silent-switch-adjustable-pre-travel-rgb-smd-for-wooting-gaming-keyboard"
+  },
+  {
+    "id": 133, "maker": "Keychron", "name": "Ultra-Fast Lime", "travel_mm": 3.5,
+    "source": "https://www.keychron.com/products/keychron-ultra-fast-lime-magnetic-switch"
+  },
+  {
+    "id": 134, "maker": "Keychron", "name": "Ultra-Fast Banana, tactile", "travel_mm": 3.5,
+    "source": "https://www.keychron.com/products/keychron-ultra-fast-lime-magnetic-switch"
+  },
+  {
+    "id": 135, "maker": "Keychron", "name": "Ultra-Fast Silent Red", "travel_mm": 3.5,
+    "source": "https://www.keychron.com/products/keychron-ultra-fast-lime-magnetic-switch"
+  },
+  {
+    "id": 136, "maker": "Keychron", "name": "Ultra-Fast Silent Banana, tactile", "travel_mm": 3.5,
+    "source": "https://www.keychron.com/products/keychron-ultra-fast-lime-magnetic-switch"
+  },
+  {
+    "id": 137, "maker": "Wooting", "name": "Lekker Tikken Light", "travel_mm": 4.0,
+    "source": "https://keeb-finder.com/switches/lekker-tikken-light"
   }
 ]

@@ -6,7 +6,7 @@ Append an entry to [`switches/switches.json`](switches/switches.json):
 
 ```json
 {
-  "id": 18, "maker": "Maker", "name": "Model", "travel_mm": 3.5,
+  "id": 138, "maker": "Maker", "name": "Model", "travel_mm": 3.5,
   "rest_gauss": 100, "bottom_gauss": 800, "pcb_mm": 1.6,
   "source": "https://page-with-the-specifications"
 }

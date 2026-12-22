@@ -61,9 +61,10 @@ language. The [firmware of the HEH87](firmware) is the worked example.
   have **not been tried on a physical keyboard yet**, and flashing not on a real debug probe.
 - The [firmware of the HEH87](firmware) is written and passes its tests in an
   emulated STM32F723. The board itself does not exist yet.
-- 12 of the 17 listed switches use flux values that their maker publishes, most of
-  them measured on a 1.2 mm PCB. The others use a typical curve until somebody
-  measures them.
+- 82 of the 137 listed switches use published flux values, from the maker or from a
+  shop that repeats the maker's specifications. 26 of them were measured on a 1.2 mm
+  PCB, 24 on a 1.6 mm PCB, and 32 do not say. The others use a typical curve until
+  somebody measures them.
 
 WebHID exists in Chromium browsers (Chrome, Edge, Opera). In Firefox and Safari
 only the demo works.
