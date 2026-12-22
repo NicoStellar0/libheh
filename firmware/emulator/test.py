@@ -219,6 +219,24 @@ def test_every_key():
     return f'at most {slowest * 125} us from the sensor to the computer'
 
 
+def test_wkl():
+    """The sensors under the blockers do nothing, also after a restart."""
+    c = Computer()
+    need(c.ask(0x0A) == bytes(8), 'the default is not ANSI with Win keys')
+    c.ask(0x0B, bytes([6, 1]))
+    c.ask(SAVE)
+    c.ask(0x13)
+    c.until_restart(8000)
+    c.restart()
+    c.calibrate()
+    for key in (22, 65):
+        c.board.set(key, PRESSED)
+        need(c.report(40) is None, f'key {key + 1} types')
+    # Right Win was Fn: with it, Esc would do something else.
+    c.board.set(0, PRESSED)
+    need(c.down() == {0x29}, 'no Esc')
+
+
 def test_many_keys():
     c = Computer()
     keymap = struct.unpack('<97H', c.blob(1, 0, 2 * KEYS))

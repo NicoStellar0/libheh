@@ -239,7 +239,7 @@ fn draw(code: &[u8], frame: &Frame, leds: &[Led], brightness: u8, out: &mut [u8]
 ## 6. Describe the board
 
 Encode a `Descriptor` with your keys, LEDs and layouts once and keep it in flash.
-[`heh87.rs`](../crates/heh-keyboard/src/heh87.rs) shows a board with six layout options.
+[`heh87.rs`](../crates/heh-keyboard/src/heh87.rs) shows a board with seven layout options.
 
 ## 7. Take updates
 

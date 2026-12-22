@@ -42,6 +42,8 @@ pub const GROUPS: &[LayoutGroup] = &[
     LayoutGroup { name: "Left Shift", choices: &["2.25u", "Split"] },
     LayoutGroup { name: "Right Shift", choices: &["2.75u", "Split"] },
     LayoutGroup { name: "Spacebar", choices: &["7u", "3u, 1u, 3u"] },
+    // WKL has blockers instead of both 1u keys of the bottom row.
+    LayoutGroup { name: "Win keys", choices: &["WK", "WKL"] },
 ];
 
 /// Centre x and width in key units, default HID usage.
@@ -148,10 +150,8 @@ const FIXED: &[Row] = &[
         5.75,
         &[
             (22, 0.75, 1.5, 0xE0),
-            (23, 2.0, 1.0, 0xE3),
             (24, 3.25, 1.5, 0xE2),
             (65, 11.75, 1.5, 0xE6),
-            (66, 13.0, 1.0, 0xE7),
             (67, 14.25, 1.5, 0xE4),
             (78, 15.75, 1.0, 0x50),
             (79, 16.75, 1.0, 0x51),
@@ -162,7 +162,7 @@ const FIXED: &[Row] = &[
 
 /// `(id, x, y, w, h, usage, group, choice mask, flags)`
 #[rustfmt::skip]
-const VARIANTS: [(u8, f32, f32, f32, f32, u8, u8, u8, u8); 19] = [
+const VARIANTS: [(u8, f32, f32, f32, f32, u8, u8, u8, u8); 21] = [
     (83, 14.0,   1.75, 2.0,  1.0, 0x2A, 0, 0b01, 0),
     (84, 13.5,   1.75, 1.0,  1.0, 0x31, 0, 0b10, 0),
     (85, 14.5,   1.75, 1.0,  1.0, 0x2A, 0, 0b10, 0),
@@ -183,6 +183,8 @@ const VARIANTS: [(u8, f32, f32, f32, f32, u8, u8, u8, u8); 19] = [
     (96, 5.5,    5.75, 3.0,  1.0, 0x2C, 5, 0b10, 0),
     (32, 7.5,    5.75, 1.0,  1.0, 0x2C, 5, 0b10, 0),
     (97, 9.5,    5.75, 3.0,  1.0, 0x2C, 5, 0b10, 0),
+    (23, 2.0,    5.75, 1.0,  1.0, 0xE3, 6, 0b01, 0),
+    (66, 13.0,   5.75, 1.0,  1.0, 0x00, 6, 0b01, 0),
 ];
 
 const UNDERGLOW_MM: [(f32, f32); GLOW] = [
@@ -288,7 +290,8 @@ pub const UNDERGLOW: [(u16, u16); GLOW] = {
     out
 };
 
-/// The second layer, reachable from split right shift and right GUI.
+/// The second layer, reachable from the outer key of split right shift and
+/// from the right 1u key of the bottom row, which WKL does not have.
 #[rustfmt::skip]
 const FN_LAYER: [(usize, u16); 22] = [
     (1, system::BOOTLOADER),

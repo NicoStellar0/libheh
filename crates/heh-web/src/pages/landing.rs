@@ -83,7 +83,7 @@ pub fn Landing() -> impl IntoView {
                     <dt>"Speed"</dt>
                     <dd>"1, 2, 4 or 8 kHz polling and n-key rollover, as far as the controller allows."</dd>
                     <dt>"Layouts"</dt>
-                    <dd>"ANSI, ISO, split keys and spacebars, read from the keyboard itself."</dd>
+                    <dd>"ANSI, ISO, split keys and spacebars, with or without Win keys, read from the keyboard itself."</dd>
                 </dl>
             </section>
             <section class="makers">

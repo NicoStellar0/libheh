@@ -25,8 +25,8 @@ fn geometry_matches_the_pcb() {
 #[test]
 fn no_caps_overlap_in_any_layout() {
     let shapes = heh87::SHAPES;
-    for bits in 0..64u8 {
-        let layout: Vec<u8> = (0..6).map(|g| bits >> g & 1).collect();
+    for bits in 0..1u8 << heh87::GROUPS.len() {
+        let layout: Vec<u8> = (0..heh87::GROUPS.len()).map(|g| bits >> g & 1).collect();
         let on: Vec<_> = shapes.iter().filter(|s| s.visible(&layout)).collect();
         for (i, a) in on.iter().enumerate() {
             for b in &on[i + 1..] {
@@ -151,6 +151,26 @@ fn positions_outside_the_layout_never_type() {
     b.tick(200);
     assert!(b.analog(16).unwrap().pressed);
     assert!(!b.analog(hidden).unwrap().pressed);
+}
+
+#[test]
+fn wkl_blocks_both_win_keys() {
+    let mut b = VirtualBoard::new();
+    let group = heh87::GROUPS.iter().position(|g| g.name == "Win keys").unwrap() as u8;
+    let win = [23 - 1, 66 - 1];
+    // ANSI with Win keys out of the box.
+    assert_eq!(b.layout(), [0; MAX_LAYOUT_GROUPS]);
+    for (choice, works) in [(0, true), (1, false), (0, true)] {
+        b.set_layout(group, choice).unwrap();
+        for k in win {
+            b.press(k, 1.0);
+            b.tick(200);
+            assert_eq!(b.take_events().iter().any(|e| matches!(e.1, Event::Down(_))), works && k == win[0]);
+            b.release_all();
+            b.tick(200);
+            b.take_events();
+        }
+    }
 }
 
 fn set<T: Wire>(b: &mut VirtualBoard, blob: Blob, index: u8, at: usize, value: &T) {

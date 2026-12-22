@@ -64,6 +64,24 @@ const tests = {
     }
   },
 
+  async 'WKL leaves out both Win keys'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Layout');
+    const warning = p.locator('text=/No key in this layout opens/');
+    assert.equal(await p.locator('#key-22, #key-65').count(), 2);
+    assert.equal(await warning.count(), 0);
+    await p.click('text="WKL"');
+    await p.waitForSelector('#key-22', { state: 'detached' });
+    assert.equal(await p.locator('#key-65').count(), 0);
+    await warning.waitFor();
+    await shot(p, 'wkl');
+    // Split right shift has a layer key of its own.
+    await p.click('[role=radiogroup][aria-label="Right Shift"] >> text="Split"');
+    await warning.waitFor({ state: 'detached' });
+    await p.click('text="WK"');
+    await p.waitForSelector('#key-22');
+  },
+
   async 'keys are remapped, saved and discarded'(open) {
     const p = await open({}, '#demo');
     await p.click('#key-16');
