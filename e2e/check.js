@@ -144,7 +144,7 @@ const tests = {
     assert.equal(await p.locator('.key.fault').count(), 0);
     assert(await saveShown(p));
 
-    await p.fill('input[type=search]', 'jade pro');
+    await p.fill('input[type=search]', 'jade gaming');
     assert.equal(await p.locator('.switch').count(), 1);
     await p.click('.switch button');
     await p.waitForSelector('.switch.picked');
