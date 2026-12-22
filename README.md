@@ -81,4 +81,4 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="1234", TAG+="uaccess"
 ## Licence
 
 [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you prefer. The bundled
-typeface Archivo is under the [SIL Open Font License](crates/heh-web/assets/archivo-OFL.txt).
+typeface Instrument Sans is under the [SIL Open Font License](crates/heh-web/assets/instrument-sans-OFL.txt).

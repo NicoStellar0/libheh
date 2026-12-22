@@ -27,6 +27,17 @@ pub fn layer_legend(app: App, key: u8) -> String {
     })
 }
 
+/// Colour of a cap by what the key does, as on a two-tone set of keycaps.
+fn cap_tone(code: u16) -> &'static str {
+    match code {
+        // Letters, digits, punctuation, space and F5 to F8.
+        0x04..=0x27 | 0x2C..=0x38 | 0x3E..=0x41 | 0x64 => "",
+        // Enter and Esc.
+        0x28 | 0x29 => "mod accent",
+        _ => "mod",
+    }
+}
+
 /// Without `on_key`, touching a key of the simulated board presses it.
 #[component]
 pub fn Keyboard(
@@ -44,6 +55,9 @@ pub fn Keyboard(
     /// Fill caps with their current travel.
     #[prop(optional)]
     gauge: bool,
+    /// Show the LEDs. Pages about something else leave them out.
+    #[prop(optional, into)]
+    light: Signal<bool>,
 ) -> impl IntoView {
     let app = use_app();
     let legend = legend.unwrap_or_else(|| key_text(move |k| layer_legend(app, k)));
@@ -72,11 +86,15 @@ pub fn Keyboard(
                 let (legend, note, mark) = (legend.clone(), note.clone(), mark.clone());
                 let text = Memo::new(move |_| legend(k));
                 let note = note.map(|n| Memo::new(move |_| n(k)));
+                let tone = Memo::new(move |_| {
+                    app.profile
+                        .with(|p| cap_tone(p.keymap.first().and_then(|l| l.get(k as usize)).copied().unwrap_or(0)))
+                });
                 let class = move || {
                     let extra = mark.as_ref().map(|m| m(k)).unwrap_or_default();
                     let iso = if iso { "iso" } else { "" };
                     let stepped = if s.flags & KeyShape::STEPPED != 0 { "stepped" } else { "" };
-                    format!("key {iso} {stepped} {extra}")
+                    format!("key {} {iso} {stepped} {extra}", tone.get())
                 };
                 view! {
                     <button
@@ -120,7 +138,7 @@ pub fn Keyboard(
     let glows = move || {
         let session = app.session();
         let (w, h) = session.board.size();
-        let n = session.caps.underglow_leds as usize;
+        let n = if light.get() { session.caps.underglow_leds as usize } else { 0 };
         session
             .board
             .underglow
@@ -138,7 +156,7 @@ pub fn Keyboard(
         format!("aspect-ratio:{w}/{h}")
     };
     view! {
-        <div class="board" class:lit=move || app.session().caps.per_key_leds != 0 class:gauge=gauge>
+        <div class="board" class:lit=move || light.get() && app.session().caps.per_key_leds != 0 class:gauge=gauge>
             <div class="glows" aria-hidden="true">{glows}</div>
             <div class="plate">
                 <div class="keys" style=ratio role="group" aria-label="Keyboard">{keys}</div>

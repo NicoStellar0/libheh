@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 const SECONDS: f64 = 4.0;
 const W: f64 = 600.0;
 const H: f64 = 180.0;
+/// Room above and below, so that a line at either end is drawn whole.
+const EDGE: f64 = 8.0;
 
 #[derive(Clone, Copy, PartialEq)]
 struct Sample {
@@ -14,7 +16,7 @@ struct Sample {
     pressed: bool,
 }
 
-/// Travel of one key over the last seconds: blue while released, red while
+/// Travel of one key over the last seconds: grey while released, green while
 /// pressed, with the actuation point as a line.
 #[component]
 pub fn Scope(#[prop(into)] key: Signal<Option<u8>>) -> impl IntoView {
@@ -79,7 +81,7 @@ pub fn Scope(#[prop(into)] key: Signal<Option<u8>>) -> impl IntoView {
     };
     view! {
         <figure class="scope">
-            <svg viewBox=format!("0 0 {W} {H}") preserveAspectRatio="none" role="img" aria-label="Key travel over time">
+            <svg viewBox=format!("0 {} {W} {}", -EDGE, H + 2.0 * EDGE) preserveAspectRatio="none" role="img" aria-label="Key travel over time">
                 {move || {
                     point()
                         .map(|um| {

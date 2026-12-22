@@ -69,8 +69,8 @@ pub fn Lighting() -> impl IntoView {
             </div>
         </Show>
         {move || match painting.get() {
-            Some(Zone::PerKey) => view! { <Keyboard on_key=stroke on_drag=stroke /> }.into_any(),
-            _ => view! { <Keyboard /> }.into_any(),
+            Some(Zone::PerKey) => view! { <Keyboard light=true on_key=stroke on_drag=stroke /> }.into_any(),
+            _ => view! { <Keyboard light=true /> }.into_any(),
         }}
         <section class="panel">
             <div class="tabs" role="tablist">

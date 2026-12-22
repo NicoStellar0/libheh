@@ -411,6 +411,22 @@ const tests = {
     await p.waitForSelector('.facts >> text="0.2.0"');
   },
 
+  async 'LEDs show on the lighting page, and on the start page when asked for'(open) {
+    const p = await open({});
+    const lit = () => p.locator('.board.lit .glows i').count();
+    await p.waitForSelector('.key');
+    assert.equal(await lit(), 0);
+    await p.click('text="Lights"');
+    await p.waitForSelector('.board.lit');
+    assert.equal(await lit(), 20);
+    await shot(p, 'landing-lights');
+    await p.click('text="Open the demo"');
+    await p.waitForSelector('nav');
+    assert.equal(await lit(), 0);
+    await nav(p, 'Lighting');
+    assert.equal(await lit(), 20);
+  },
+
   async 'the demo hides what a board does not have'(open) {
     const p = await open({}, '#demo');
     const choose = (label) => p.selectOption('.bar select', { label });
