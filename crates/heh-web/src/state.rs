@@ -5,7 +5,7 @@ use crate::{
     pages::tester::{note, Press},
 };
 use gloo_timers::future::TimeoutFuture;
-use heh_client::{Board, Client, Error, Profile};
+use heh_client::{Board, Client, Error, Profile, Turns};
 use heh_core::Event;
 use heh_protocol::*;
 use heh_sim::VirtualBoard;
@@ -84,6 +84,7 @@ type Handle = Rc<Client<Link>>;
 #[derive(Clone, Copy)]
 pub struct App {
     client: StoredValue<Option<Handle>, LocalStorage>,
+    turns: StoredValue<Rc<Turns>, LocalStorage>,
     sim: StoredValue<Option<Rc<RefCell<VirtualBoard>>>, LocalStorage>,
     /// Counts connections, so loops of an older one know when to stop.
     generation: StoredValue<u32>,
@@ -140,6 +141,7 @@ impl App {
     pub fn new() -> Self {
         Self {
             client: StoredValue::new_local(None),
+            turns: StoredValue::new_local(Rc::default()),
             sim: StoredValue::new_local(None),
             generation: StoredValue::new(0),
             link: RwSignal::new(LinkState::Off),
@@ -471,8 +473,17 @@ impl App {
     {
         let app = *self;
         let Some(client) = self.client() else { return };
+        let turns = self.turns.get_value();
         spawn_local(async move {
-            if let Err(e) = request(client.clone()).await {
+            // Whole requests, not only packets: saving waits for a macro that
+            // takes several of them.
+            let _turn = turns.take().await;
+            let result = request(client.clone()).await;
+            if !app.client().is_some_and(|c| Rc::ptr_eq(&c, &client)) {
+                // Disconnected meanwhile, which has been said.
+                return;
+            }
+            if let Err(e) = result {
                 app.fail(e.to_string());
                 // Show what the keyboard really holds, not what we hoped for.
                 let _ = app.load(&client).await;

@@ -14,7 +14,7 @@ futures = { version = "0.3", default-features = false, features = ["std"] }
 [dev-dependencies]
 heh-keyboard.workspace = true
 heh-sim.workspace = true
-futures = { version = "0.3", features = ["executor"] }
+futures = { version = "0.3", features = ["executor", "async-await"] }
 
 [lints]
 workspace = true

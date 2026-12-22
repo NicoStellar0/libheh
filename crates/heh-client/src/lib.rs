@@ -2,10 +2,11 @@
 //! chunked tables and end-to-end checks. Works over any [`Transport`].
 
 mod render;
+mod turns;
 
 pub use render::{Presses, Renderer};
+pub use turns::Turns;
 
-use futures::lock::Mutex;
 use heh_protocol::{update::CHUNK, *};
 use std::fmt;
 
@@ -139,14 +140,16 @@ const PATIENCE: usize = 500;
 
 pub struct Client<T> {
     transport: T,
-    /// Holds the last sequence number; locking it serialises requests.
-    seq: Mutex<u8>,
+    /// One request at a time.
+    turns: Turns,
+    /// The last sequence number.
+    seq: std::cell::Cell<u8>,
     dirty: std::cell::Cell<bool>,
 }
 
 impl<T: Transport> Client<T> {
     pub fn new(transport: T) -> Self {
-        Self { transport, seq: Mutex::new(0), dirty: false.into() }
+        Self { transport, turns: Turns::default(), seq: 0.into(), dirty: false.into() }
     }
 
     pub fn transport(&self) -> &T {
@@ -160,12 +163,13 @@ impl<T: Transport> Client<T> {
 
     /// Every request sets absolute state, so repeating one after a lost reply is harmless.
     async fn call(&self, command: Command, payload: &[u8]) -> Result<Packet> {
-        let mut seq = self.seq.lock().await;
+        let _turn = self.turns.take().await;
         let mut last = Error::Timeout;
         let (mut attempts, mut waits) = (0, 0);
         while attempts < ATTEMPTS && waits < PATIENCE {
-            *seq = seq.wrapping_add(1);
-            let request = Packet::request(command, *seq, payload);
+            let seq = self.seq.get().wrapping_add(1);
+            self.seq.set(seq);
+            let request = Packet::request(command, seq, payload);
             match self.transport.transact(&request).await {
                 Ok(reply) => match reply.status() {
                     Ok(Status::Ok) if reply.command() == command as u8 => {
