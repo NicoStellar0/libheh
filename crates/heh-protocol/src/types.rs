@@ -140,6 +140,9 @@ Features: u32 {
     /// [`crate::keycode::GRAVE_ESC`], [`crate::keycode::shortcut`] and all of
     /// [`crate::keycode::media`].
     MORE_KEYS = 22,
+    /// This is the boot loader, waiting for firmware. There is no keyboard
+    /// behind it: only `UPDATE`, the descriptor and a restart work.
+    RECOVERY = 23,
 });
 
 flags!(PollingRates: u8 {

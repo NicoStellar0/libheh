@@ -23,9 +23,11 @@ HSE, HSI = 25_000_000, 16_000_000
 RCC, PWR, FLASHC, GPIOA, GPIOE = 0x40023800, 0x40007000, 0x40023C00, 0x40020000, 0x40021000
 TIM1, TIM8, DMA2, OTG, QSPI, PHYC = 0x40010000, 0x40010400, 0x40026400, 0x40040000, 0xA0001000, 0x40017C00
 ADCS, ADC_COMMON, IWDG = (0x40012000, 0x40012100, 0x40012200), 0x40012300, 0x40003000
-NVIC, SCB = 0xE000E100, 0xE000ED00
+NVIC, SCB, SYST = 0xE000E100, 0xE000ED00, 0xE000E010
 DMA2_IRQ = [56, 57, 58, 59, 60, 68, 69, 70]
 OTG_HS_IRQ = 77
+# Exceptions come before the interrupts.
+SYSTICK = -1
 
 # ADC channel to pin.
 CHANNEL_PINS = ['PA0', 'PA1', 'PA2', 'PA3', 'PA4', 'PA5', 'PA6', 'PA7', 'PB0', 'PB1', 'PC0', 'PC1', 'PC2', 'PC3',
@@ -103,18 +105,25 @@ class Board:
         self.ntc = {'PA0': 2048, 'PA1': 2048}
         # Whether the cycle counter has to count the scan, which takes longer.
         self.exact = False
+        self.uc = None
         self.reset()
 
     # Processor
 
-    def reset(self):
+    def reset(self, cause=None):
+        """`cause` is 'power', 'button', 'software' or 'watchdog'."""
+        cause = cause or ('software' if self.uc and self.restarted else 'power')
+        # Memory wakes up with anything in it, but keeps it through a restart.
+        memory = b'\xA5' * 0x40000 if cause == 'power' else bytes(self.uc.mem_read(0x20000000, 0x40000))
+        # The flags add up until the program clears them.
+        flags = 0 if cause == 'power' else self.get(RCC + 0x74) & 0xFE000000
+        flags |= {'power': 0x0E000000, 'button': 0x04000000, 'software': 0x14000000, 'watchdog': 0x24000000}[cause]
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M7)
         uc.mem_map(FLASH, FLASH_SIZE)
         uc.mem_write(FLASH, bytes(self.flash))
-        # Memory wakes up with anything in it.
         uc.mem_map(0x20000000, 0x40000)
-        uc.mem_write(0x20000000, b'\xA5' * 0x40000)
+        uc.mem_write(0x20000000, memory)
         uc.mem_map(0x1FFE0000, 0x20000)
         uc.mem_map(0x1FF07000, 0x1000)
         uc.mem_write(0x1FF07A10, bytes(range(12)))
@@ -132,7 +141,7 @@ class Board:
         self.usb = Usb(self)
         self.chip.power_up()
         self.regs[SCB + 8] = FLASH
-        self.regs[RCC] = 0x83
+        self.regs[RCC], self.regs[RCC + 0x74] = 0x83, flags
         self.regs[OTG + 0x0C] = 0x1440
         sp, pc = struct.unpack('<II', self.flash[:8])
         uc.reg_write(UC_ARM_REG_MSP, sp)
@@ -162,8 +171,8 @@ class Board:
         while not self.restarted and not self.uc.reg_read(UC_ARM_REG_PRIMASK):
             if self.usb.interrupt():
                 self.pending.add(OTG_HS_IRQ)
-            on = [i for i in self.pending if self.get(NVIC + i // 32 * 4) >> i % 32 & 1]
-            level = lambda i: self.get(NVIC + 0x300 + i // 4 * 4) >> i % 4 * 8 & 0xFF
+            on = [i for i in self.pending if i == SYSTICK or self.get(NVIC + i // 32 * 4) >> i % 32 & 1]
+            level = lambda i: self.get(SCB + 0x20 if i == SYSTICK else NVIC + 0x300 + i // 4 * 4) >> i % 4 * 8 & 0xFF
             irq = min(on, key=lambda i: (level(i), i), default=None)
             if irq is None or level(irq) >= self.priority:
                 return
@@ -245,10 +254,14 @@ class Board:
             self.known = None
         if OTG <= at < OTG + 0x40000:
             self.usb.store(at - OTG, value, old)
-        elif RCC <= at < RCC + 0x100 or PWR <= at < PWR + 0x10:
+        elif RCC <= at < RCC + 0x100 and at != RCC + 0x74 or PWR <= at < PWR + 0x10:
             self._clocks(at)
         elif GPIOA <= at < GPIOA + 0x2000 and at & 0x3FF == 0x18:
             self._bsrr(at & ~0x3FF, value)
+        elif at == RCC + 0x74:
+            self.regs[at] = value & 1 if value >> 24 & 1 else old & 0xFE000000 | value & 1
+        elif at == ADCS[0] + 8 and value >> 30 & 1:
+            self._convert_once(value)
         elif at == FLASHC + 4:
             self.unlock = self.unlock[-1:] + [value]
             if self.unlock == [0x45670123, 0xCDEF89AB]:
@@ -433,6 +446,17 @@ class Board:
             return 0  # still settling
         return self.level[self.sensors[pin, address]]
 
+    def _convert_once(self, control):
+        """What the boot loader does, without a timer or the DMA."""
+        adc = ADCS[0]
+        self.regs[adc + 8] = control & ~(1 << 30)
+        need(control & 1 and not control >> 28 & 3 and not self.get(adc + 0x2C) >> 20 & 15, 'one conversion at a time')
+        need(self.apb2_hz() / (2 * (self.get(ADC_COMMON + 4) >> 16 & 3) + 2) <= 36e6, 'ADC clock')
+        need(self.pin('PE10') and all(self.pin(f'PE{n}', 0, 2) == 1 for n in range(7, 11)), 'multiplexers are off')
+        channel, address = self.get(adc + 0x34) & 31, self.get(GPIOE + 0x14) >> 7 & 7
+        self.regs[adc + 0x4C] = self._convert(channel, address)
+        self.regs[adc] = 2
+
     def scan_step(self):
         """One update event of TIM8, with everything that hangs on it."""
         cr1, cr2 = self.get(TIM8), self.get(TIM8 + 4)
@@ -481,6 +505,12 @@ class Board:
         self.known = None
 
     def _scan_frame(self):
+        if self.get(SYST) & 3 == 3:
+            # The boot loader has no scan, but counts the same time.
+            need((self.get(SYST + 4) + 1) * 8000 == self.core_hz(), 'time does not pass at 8 kHz')
+            self.pending.add(SYSTICK)
+            self.fed = self.frame
+            return
         if self.known is None:
             # Every step with all its checks.
             self.carried = {0: b'', 2: b'', 4: b''}

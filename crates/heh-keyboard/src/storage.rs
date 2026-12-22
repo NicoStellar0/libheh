@@ -6,7 +6,7 @@
 
 use crate::config::{record, PARTS};
 use crate::install::{Marks, BACKUP_END, IMAGE, IMAGE_ROOM, STAGE};
-use crate::update::Stage;
+use crate::update::{Stage, Update};
 use crate::Keyboard;
 use heh_protocol::update::{crc32, crc32_update};
 use heh_protocol::{ImageHeader, Status, Wire, Writer};
@@ -243,19 +243,24 @@ pub fn work<const KEYS: usize, const GLOW: usize>(flash: &mut impl Flash, keyboa
         keyboard.with(|k| k.save_job = if result.is_ok() { Job::Idle } else { Job::Failed });
         return true;
     }
+    receive(flash, |f| keyboard.with(|k| f(&mut k.update)))
+}
+
+/// The part of [`work`] that takes care of new firmware.
+pub(crate) fn receive(flash: &mut impl Flash, with: impl Fn(&mut dyn FnMut(&mut Update))) -> bool {
     let mut page = [0; PAGE];
-    let (number, at, n, image) = keyboard.with(|k| {
-        let u = &k.update;
-        let image = u.receiver().filter(|_| u.to_check()).map(|r| *r.image());
-        (u.number, u.stored, u.next(&mut page), image)
+    let (mut number, mut at, mut n, mut image) = (0, 0, 0, None);
+    with(&mut |u| {
+        image = u.receiver().filter(|_| u.to_check()).map(|r| *r.image());
+        (number, at, n) = (u.number, u.stored, u.next(&mut page));
     });
     let finish = |stage: Option<Stage>| {
-        keyboard.with(|k| {
+        with(&mut |u| {
             // Unless another transfer has begun meanwhile.
-            if k.update.number == number {
+            if u.number == number {
                 match stage {
-                    None => k.update.stored += n as u32,
-                    Some(stage) => k.update.stage = stage,
+                    None => u.stored += n as u32,
+                    Some(stage) => u.stage = stage,
                 }
             }
         })

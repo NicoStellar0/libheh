@@ -1,6 +1,6 @@
 //! 60 pictures per second on 117 LEDs.
 
-use crate::keyboard::{restart, Lock};
+use crate::keyboard::{leave, Lock};
 use crate::scan::THERMISTORS;
 use core::sync::atomic::Ordering::Relaxed;
 use cortex_m::Peripherals;
@@ -104,8 +104,8 @@ pub async fn run(board: Board<KEYS, GLOW>) {
             k.look(view);
             k.take_action()
         });
-        if action == Action::Reboot {
-            restart();
+        if action != Action::None {
+            leave(action);
         }
 
         let mut all = [[0; 3]; KEYS + GLOW];

@@ -84,7 +84,7 @@ A new HEH87 has **Fn 1** on the second to last key of the bottom row. With it he
 | Del | Underglow on and off |
 | PgUp, PgDn | Effect faster, slower |
 | Up, Down | Lights brighter, dimmer |
-| Esc | Boot loader. The keyboard stops until you plug it in again |
+| Esc | [Recovery mode](#recovery-mode). The keyboard types nothing until you plug it in again |
 
 ### One key for two things
 
@@ -310,12 +310,37 @@ fails to start five times in a row, the old one comes back.
 The keyboard checks that a file is complete and made for it, but not who made it. Only use files from a maker that
 you trust.
 
+### Recovery mode
+
+For a keyboard without firmware, or with one that does not work. A small part of the controller, the boot loader, is
+never replaced by an update. It takes new firmware through the normal USB cable. You need no other tool, and settings
+and calibration stay.
+
+![The page Firmware with the three steps](images/manual/firmware.webp)
+
+1. Unplug the keyboard.
+2. Press Esc right down and hold it, plug the keyboard in, and let go after two seconds. The keyboard stays dark and types nothing.
+3. Open the page Firmware, **New or broken keyboard**, and choose **Choose the keyboard**. In the list it is called
+   *HEH87 recovery*.
+4. Choose **Install version …**, and leave the keyboard plugged in. After a minute at most it is a keyboard again. Then
+   choose **Connect keyboard**.
+
+There are other ways into it:
+
+- A keyboard whose boot loader finds no firmware at all goes there by itself.
+- Press the button RESET on the back twice, within half a second. This works without any switches.
+- Press Fn and Esc while the keyboard works.
+
+To leave it, unplug the keyboard and plug it in again, or choose **Start without installing**. If Esc seems to stay down
+for ten seconds, the keyboard starts normally: then the sensor is probably broken, or something lies on the key.
+
 ### First flash
 
-A new keyboard has an empty controller, and USB cannot reach it. The first firmware goes in through the pins on the
-back of the board, with a debug probe. You need it once.
+A controller that is completely empty has no boot loader either, and USB cannot reach it. That should only happen if
+you had the board made yourself. The boot loader and the first firmware go in through the pins on the back of the board, with a debug
+probe. You need it once.
 
-![The page Firmware with the wiring](images/manual/firmware.webp)
+![The wiring on the page Firmware](images/manual/probe.webp)
 
 **You need** three jumper wires, a USB cable for the keyboard and one of these probes:
 
@@ -342,7 +367,7 @@ back of the board, with a debug probe. You need it once.
    | 6 | SWO | leave free | leave free |
 
 4. Plug in the keyboard, then the probe. The keyboard gets its power from its own cable.
-5. Open the page Firmware, **New or broken keyboard**, and choose **Choose the probe and flash**. Choose the probe in the
+5. Open the page Firmware, **New or broken keyboard**, then **It is not in the list**, and choose **Choose the probe and flash**. Choose the probe in the
    list. The page erases, writes and then reads everything back to compare it.
 6. Unplug both cables, take the wires off, and plug the keyboard in again. Go on with [Start](#start).
 
@@ -352,7 +377,8 @@ has its own supply, and two of them must not work against each other.
 
 ### A keyboard that does nothing
 
-Flash it again, just like a new one. Settings and calibration are in another chip and stay. If the page finds no
+Try the [recovery mode](#recovery-mode) first. If the keyboard does not show up in the list then either, flash it
+again with a probe, just like a new one. Settings and calibration are in another chip and stay. If the page finds no
 controller although the wires are right, hold the button BOOT0 on the back of the board while you plug the keyboard in,
 then let go and flash. The old firmware does not start that way, and cannot be in the way.
 
@@ -378,8 +404,9 @@ guide](../firmware/README.md) has the commands.
 | The controller does not show up | Save after switching it on. macOS has no driver for it |
 | The probe is not in the list | On Windows an ST-Link needs its driver. On Linux you need [a rule](#linux). Some old probes only speak CMSIS-DAP version 1, which does not work here |
 | "No controller answers" | Check that pin 1 is where you think it is, and that the keyboard has power. Then hold [BOOT0](#a-keyboard-that-does-nothing) |
+| Holding Esc does not start the recovery mode | Press it all the way down before the plug goes in. Or press RESET twice |
 | "The controller stopped answering" | Shorter wires that sit firmly. Then again: nothing is lost |
-| Nothing helps | Factory reset, or [flash it again](#a-keyboard-that-does-nothing). Then [tell us](https://github.com/NicoStellar0/libheh/issues), with the numbers from the page Settings |
+| Nothing helps | Factory reset, or [install the firmware again](#recovery-mode). Then [tell us](https://github.com/NicoStellar0/libheh/issues), with the numbers from the page Settings |
 
 ## Words
 
@@ -393,6 +420,6 @@ guide](../firmware/README.md) has the commands.
 | SOCD | Two opposite directions at once, such as left and right |
 | Layer | A second set of functions for the same keys |
 | Polling rate | How often the computer asks the keyboard |
-| Boot loader | A small program that starts first and installs updates |
+| Boot loader | A small program that starts first, installs updates and has the recovery mode |
 | Debug probe | A USB adapter that reaches the controller directly, without its firmware |
 | WebHID, WebUSB | What lets a page in the browser talk to a keyboard or a probe, after you allowed it |

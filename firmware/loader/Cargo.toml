@@ -9,6 +9,14 @@ description = "Boot loader of the HEH87: installs updates and undoes bad ones"
 [dependencies]
 heh87-board.workspace = true
 heh-keyboard.workspace = true
+heh87-usb.workspace = true
+heh-protocol.workspace = true
 cortex-m.workspace = true
 cortex-m-rt.workspace = true
 stm32-metapac = { workspace = true, features = ["rt"] }
+critical-section.workspace = true
+static_cell.workspace = true
+embassy-executor.workspace = true
+embassy-futures.workspace = true
+embassy-time.workspace = true
+embassy-usb.workspace = true

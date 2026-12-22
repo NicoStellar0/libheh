@@ -390,7 +390,7 @@ const OTHERS: &[(u16, &str)] = &[
     (system::WIN_LOCK, "Win lock"),
     (system::PROFILE_NEXT, "Next profile"),
     (system::REBOOT, "Restart"),
-    (system::BOOTLOADER, "Boot loader"),
+    (system::BOOTLOADER, "Recovery"),
     (system::CONTROLLER, "Controller on/off"),
 ];
 
@@ -569,7 +569,9 @@ pub fn describe(code: u16) -> String {
         system::WIN_LOCK => "Switches the Win keys off while you play, and on again",
         system::PROFILE_NEXT => "Goes to the next profile",
         system::REBOOT => "Restarts the keyboard. Changes that are not saved are lost",
-        system::BOOTLOADER => "For installing firmware with a tool: the keyboard stops until it is plugged in again",
+        system::BOOTLOADER => {
+            "Recovery mode, for new firmware: the keyboard types nothing until it is plugged in again"
+        }
         system::CONTROLLER => "Switches the controller of this profile on or off",
         _ => match Keycode::from(code) {
             Keycode::Layer(op, l) => return layer_op(op, l),

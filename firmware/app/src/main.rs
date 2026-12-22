@@ -12,7 +12,6 @@
 mod keyboard;
 mod lights;
 mod scan;
-mod time;
 mod usb;
 
 use core::panic::PanicInfo;
@@ -21,9 +20,9 @@ use cortex_m::peripheral::{DCB, NVIC, SCB};
 use cortex_m::{asm, Peripherals};
 use embassy_executor::InterruptExecutor;
 use heh87_board::pac::{interrupt, iwdg, Interrupt, DBGMCU, IWDG, RCC};
-use heh87_board::{clock, flash::W25q};
+use heh87_board::{clock, flash::W25q, note};
 use heh_keyboard::{heh87, install, storage};
-use heh_protocol::Mcu;
+use heh_protocol::{Features, Mcu};
 use keyboard::Lock;
 
 const VERSION: [u8; 3] = [
@@ -86,6 +85,8 @@ fn main() -> ! {
     let mut flash = W25q::new(clock::CORE_HZ);
     let keyboard = keyboard::build(board);
     storage::load(&mut flash, keyboard);
+    // The boot loader has a mode for that, see `heh_keyboard::recovery`.
+    keyboard.capabilities.features.0 |= Features::BOOTLOADER.0;
     keyboard::put(keyboard);
 
     // SAFETY: before any of them is enabled.
@@ -107,7 +108,7 @@ fn main() -> ! {
         LIGHTS.start(Interrupt::UART5).spawn(task);
     }
 
-    let mut confirmed = false;
+    let (mut confirmed, mut fresh) = (false, true);
     let mut scans = 0;
     loop {
         let busy = storage::work(&mut flash, &Lock);
@@ -118,6 +119,11 @@ fn main() -> ! {
         if now != scans {
             scans = now;
             feed();
+        }
+        if fresh && now > scan::FRAMES_PER_MS * note::SECOND_PRESS_MS {
+            // From here on RESET is a normal restart again.
+            note::write(note::NOTHING);
+            fresh = false;
         }
         if !busy {
             // Not asleep: whether the DMA still reaches its memory then is

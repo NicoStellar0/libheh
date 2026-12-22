@@ -146,7 +146,7 @@ pub fn Update() -> impl IntoView {
                 <li>"The keyboard cannot tell who made a file. Only use files from a maker you trust."</li>
             </ul>
         </Show>
-        <Show when=move || app.has(Features::BOOTLOADER) && !app.is_demo()>
+        <Show when=move || app.has(Features::BOOTLOADER) && !app.has(Features::UPDATE)>
             <button
                 type="button"
                 on:click=move |_| {
@@ -160,6 +160,49 @@ pub fn Update() -> impl IntoView {
                 "Start firmware update mode"
             </button>
         </Show>
+    }
+}
+
+/// A keyboard whose boot loader waits for firmware.
+#[component]
+pub fn Recovery() -> impl IntoView {
+    let app = use_app();
+    let board =
+        Signal::derive(move || app.session.with(|s| s.as_ref().map(|s| s.board.name.clone()).unwrap_or_default()));
+    // `None` while it loads.
+    let file = RwSignal::new(None::<Option<Firmware>>);
+    spawn_local(async move {
+        let name = board.get_untracked();
+        let found = beside(&format!("{name}.heh")).await.and_then(|f| open(&f, &name).ok());
+        file.try_update(|f| f.get_or_insert(found).is_some());
+    });
+    let install = move |_| {
+        if let Some(Some((header, image))) = file.get_untracked() {
+            app.install(header, image);
+        }
+    };
+    let chosen = move || {
+        file.with(|f| f.as_ref().map(|f| f.as_ref().map(|(h, _)| version(h.version)))).map(|v| match v {
+            Some(v) => {
+                view! { <button type="button" class="primary" on:click=install>{format!("Install version {v}")}</button> }
+                    .into_any()
+            }
+            None => view! { <p class="hint">"This copy of the page has no firmware next to it."</p> }.into_any(),
+        })
+    };
+    view! {
+        <h2>{move || format!("Your {} is in recovery mode", board.get())}</h2>
+        <p>"It waits for firmware and types nothing until then. It needs no other cable and no tool."</p>
+        <div class="tools">
+            {chosen}
+            <Choose label="Choose a file" board=board set=Callback::new(move |f| file.set(Some(Some(f)))) />
+            <button type="button" class="quiet" on:click=move |_| app.start_firmware()>"Start without installing"</button>
+        </div>
+        <ul class="plain">
+            <li>"Your settings and the calibration stay."</li>
+            <li>"The keyboard checks the file, restarts and installs it. That takes up to a minute."</li>
+            <li>"If the plug comes out on the way, plug it in again and start over."</li>
+        </ul>
     }
 }
 

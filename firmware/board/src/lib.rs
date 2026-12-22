@@ -4,6 +4,8 @@
 
 pub mod clock;
 pub mod flash;
+pub mod note;
+pub mod peek;
 pub mod pins;
 pub mod wave;
 pub mod wiring;

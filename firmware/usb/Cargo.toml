@@ -1,0 +1,22 @@
+[package]
+name = "heh87-usb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "High-speed USB of the HEH87, shared by firmware and boot loader"
+
+[dependencies]
+heh87-board.workspace = true
+heh-protocol.workspace = true
+cortex-m.workspace = true
+critical-section.workspace = true
+static_cell.workspace = true
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+embassy-time.workspace = true
+embassy-time-driver = "0.2"
+embassy-time-queue-utils = "0.3"
+embassy-usb.workspace = true
+embassy-usb-driver.workspace = true
+embassy-usb-synopsys-otg = { version = "0.5", features = ["embassy-time"] }

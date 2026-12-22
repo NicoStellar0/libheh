@@ -36,8 +36,8 @@ libraries against a simulated HEH87.
   export, and links that carry a whole profile without any server.
 - 39 effects for per-key LEDs and underglow, colours painted key by key, [a small language](docs/EFFECTS.md)
   for your own, and Snake and Minesweeper on the keys.
-- Firmware updates from the page, on any controller, and the first flash of an empty board through
-  a debug probe. No tool to install.
+- Firmware updates from the page, on any controller. Hold Esc while you plug the keyboard in, and the page can
+  even repair one without working firmware. An empty controller gets its first one through a debug probe. No tool to install.
 - 1, 2, 4 and 8 kHz polling, n-key rollover, layouts: all as far as the firmware
   offers them.
 

@@ -41,7 +41,8 @@ const pictures = {
   test: ['Test', 900, async (p) => { for (const k of ['KeyH', 'KeyE', 'KeyL', 'KeyL', 'KeyO']) { await p.keyboard.press(k, { delay: 70 }); await p.waitForTimeout(110); } }],
   layout: ['Layout', 850, (p) => p.click('text="ISO"')],
   settings: ['Settings', 900, async () => {}],
-  firmware: ['Firmware', 1220, async () => {}],
+  firmware: ['Firmware', 850, async () => {}],
+  probe: ['Firmware', 1330, async (p) => { await p.click('summary'); await p.locator('.more').evaluate((e) => { for (const a of [...e.parentNode.children]) if (a !== e) a.remove(); }); }],
 };
 
 (async () => {

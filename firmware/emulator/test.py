@@ -16,7 +16,7 @@ import zlib
 from elftools.elf.elffile import ELFFile
 from unicorn.arm_const import *
 
-from board import FLASH, FLASH_SIZE, ROOT, TIM8, Board, Broken, Chip, need
+from board import FLASH, FLASH_SIZE, ROOT, SYST, TIM8, Board, Broken, Chip, need
 
 BUILT = ROOT / 'firmware/target/thumbv7em-none-eabihf/release'
 APP = 0x10000
@@ -60,11 +60,13 @@ def crc8(data):
 class Computer:
     """A board that is plugged in, seen from the computer."""
 
-    def __init__(self, chip=None, connect=True):
+    def __init__(self, chip=None, connect=True, firmware=FIRMWARE):
         flash = bytearray(b'\xff' * FLASH_SIZE)
         flash[:len(LOADER)] = LOADER
-        flash[APP:APP + len(FIRMWARE)] = FIRMWARE
+        flash[APP:APP + len(firmware)] = firmware
         self.board, self.sequence = Board(flash, chip or Chip()), 0
+        if firmware is not FIRMWARE:
+            return
         self.boot()
         if connect:
             self.connect()
@@ -81,7 +83,26 @@ class Computer:
                 return False
             if self.board.get(TIM8) & 1:
                 return True
+            need(not self.waits(), 'it waits for firmware instead of starting')
         raise Broken('the firmware does not start')
+
+    def waits(self):
+        """Whether the boot loader has stayed, to get new firmware."""
+        return self.board.get(SYST) & 1
+
+    def recovery(self, cause=None):
+        """Restart, into the recovery mode."""
+        self.board.reset(cause)
+        for _ in range(400):
+            self.board.run(1_000_000)
+            need(not self.board.restarted, 'it starts again instead of waiting')
+            need(not self.board.get(TIM8) & 1, 'the firmware starts')
+            if self.waits():
+                break
+        else:
+            raise Broken('there is no recovery mode')
+        self.connect()
+        need(self.device[8:12] == b'\x09\x12\x02\x00', 'not the id of the recovery mode')
 
     def restart(self, **more):
         self.board.reset()
@@ -120,7 +141,7 @@ class Computer:
             self.sequence = (self.sequence + 1) & 0xFF
             packet = (bytes([command, self.sequence, 0, len(payload)]) + bytes(payload)).ljust(63, b'\0')
             self.usb.write(PAGE_OUT, packet + bytes([crc8(packet)]))
-            reply = self.usb.read(PAGE)
+            reply = self.usb.read(1 if self.waits() else PAGE)
             need(reply is not None, f'no reply to {command:#x}')
             need(len(reply) == 64 and crc8(reply[:63]) == reply[63], 'damaged reply')
             need(reply[:2] == bytes([command, self.sequence]), 'reply to something else')
@@ -589,6 +610,124 @@ def test_broken_update():
     return f'back at start {starts}'
 
 
+def test_recovery_of_an_empty_board():
+    """Only the boot loader is there. The page puts the firmware in."""
+    c = Computer(firmware=b'')
+    c.recovery('power')
+    interfaces, endpoints = interfaces_of(c.config)
+    need(interfaces == [b'\x03\x00\x00'] and set(endpoints) == {0x81, 1}, 'one HID interface')
+    page = c.usb.control(0x81, 6, 0x2200, 0, 255)
+    need(page.hex() == '0648ff0901a101150026ff00750895400901810209019102c0', 'what the page looks for')
+    hello, abilities = c.ask(1), c.ask(2)
+    need(hello[:4] == b'HEH1' and hello[9] == 2, 'Hello')
+    need(struct.unpack('<I', abilities[:4])[0] == 1 << 18 | 1 << 23, 'abilities')
+    length = struct.unpack('<H', abilities[22:24])[0]
+    need(c.blob(0, 0, length)[1:7] == b'\x05HEH87', 'its name')
+    c.ask(8, b'\0', refused=5)
+    c.ask(0x14, b'SURE', refused=5)
+    c.ask(0x13)
+    c.until_restart(8000)
+    c.recovery()  # still nothing there
+    c.update(FIRMWARE)
+    c.until_restart(8000)
+    c.restart()
+    need(c.installed()[:len(FIRMWARE)] == FIRMWARE, 'the firmware is not installed')
+    c.board.frames(6 * 8000, 100)
+    c.restart()
+    c.calibrate()
+    c.board.set(0, PRESSED)
+    need(c.down() == {0x29}, 'no key')
+
+
+def test_recovery_with_esc():
+    """Esc is held down while the keyboard is plugged in."""
+    c = Computer(firmware=restarting())  # and what is there is of no use
+    for level in (PRESSED, 4095, 600):
+        c.board.set(0, level)
+        c.recovery('power')
+    c.board.set(0, REST)
+    c.board.frames(100)
+    c.update(FIRMWARE)
+    c.until_restart(8000)
+    c.restart()
+    c.ask(1)
+
+
+def test_no_recovery_by_accident():
+    c = Computer()
+    # Something heavy on all the keys, or another key.
+    for keys in (range(KEYS), [1]):
+        for key in keys:
+            c.board.set(key, PRESSED)
+        c.board.reset('power')
+        need(c.boot(), 'it does not start')
+        for key in keys:
+            c.board.set(key, REST)
+    # Esc is held while the keyboard restarts for a reason of its own.
+    c.connect()
+    c.board.frames(6 * 8000, 100)
+    c.board.set(0, PRESSED)
+    c.ask(0x13)
+    c.until_restart(8000)
+    c.restart()
+
+
+def test_recovery_ends():
+    """A broken sensor looks like a held key. The keyboard has to work anyway."""
+    c = Computer()
+    c.board.set(0, 4095)
+    c.recovery('power')
+    before = c.board.frame
+    while not c.board.restarted:
+        c.board.frames(800, 100)
+        need(c.board.frame - before < 12 * 8000, 'it waits forever')
+    seconds = (c.board.frame - before) / 8000
+    need(seconds > 9, f'it gives up after {seconds} s')
+    c.restart()
+    # And with a finger that is gone by then it stays.
+    c.board.set(0, PRESSED)
+    c.recovery('power')
+    c.board.set(0, REST)
+    c.board.frames(11 * 8000, 100)
+    need(not c.board.restarted, 'it does not wait')
+    c.ask(0x13)  # start what is there
+    c.until_restart(8000)
+    c.restart()
+    c.ask(6)
+
+
+def test_recovery_with_the_button():
+    c = Computer()
+    c.recovery('button')  # soon after the start
+    c.board.reset('button')
+    need(c.boot(), 'the button does not end it')
+    c.board.frames(6000)
+    c.board.reset('button')
+    need(c.boot(), 'pressing it once is enough')
+    c.board.reset('watchdog')
+    need(c.boot(), 'the watchdog counts as a button')
+    c.board.reset('power')
+    need(c.boot(), 'power counts as a button')
+
+
+def test_recovery_on_request():
+    """The page asks for it, or Fn and Esc."""
+    c = Computer()
+    need(struct.unpack('<I', c.ask(2)[:4])[0] >> 11 & 1, 'the page does not know')
+    c.ask(0x14, b'SURE')
+    c.until_restart(8000)
+    c.recovery()
+    c.restart()  # plugged in again
+    c.calibrate()
+    fn = struct.unpack('<97H', c.blob(1, 0, 2 * KEYS)).index(struct.unpack('<97H', c.blob(1, 0, 2 * KEYS))[93])
+    c.board.set(fn, PRESSED)
+    c.board.frames(40)
+    c.board.set(0, PRESSED)
+    c.until_restart(2000)
+    c.board.set(0, REST)
+    c.recovery()
+
+
 def test_power_cut():
     """Power fails in the worst moments while the loader copies."""
     c = Computer()
@@ -637,7 +776,7 @@ def main():
     tests = [n for n, f in globals().items() if n.startswith('test_') and inspect.isfunction(f)]
     wanted = sys.argv[1:]
     tests = [n for n in tests if not wanted or n.removeprefix('test_') in wanted]
-    tests.sort(key=lambda n: n != 'test_update')  # the longest one
+    tests.sort(key=lambda n: 'update' not in n and 'recovery' not in n)  # the longest ones
     failed = 0
     with concurrent.futures.ProcessPoolExecutor() as pool:
         for done in concurrent.futures.as_completed([pool.submit(run, n) for n in tests]):

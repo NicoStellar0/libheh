@@ -177,7 +177,7 @@ const NAV: &[(&str, &[Section])] = &[
             "M3 3.5h6v5.2H3zM12 3.5h5v5.2h-5zM3 11.5h10v5H3zM16 11.5h1v5h-1z"),
         section(Page::Settings, "Settings", "Polling, dead zones and profiles.",
             "M2.5 6h8.2M14.8 6h2.7M2.5 14h2.7M9.3 14h8.2M12.7 3.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2zM7.2 11.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2z"),
-        section(Page::Firmware, "Firmware", "New versions, and the first one for a new keyboard.",
+        section(Page::Firmware, "Firmware", "New versions, and a way back for a keyboard whose firmware does not work.",
             "M7 7h6v6H7zM8.5 3.5V7M11.5 3.5V7M8.5 13v3.5M11.5 13v3.5M3.5 8.5H7M3.5 11.5H7M13 8.5h3.5M13 11.5h3.5"),
     ]),
     ("Help", &[
@@ -237,7 +237,13 @@ fn Shell() -> impl IntoView {
         view! {
             <div class="device" class:demo-board=app.is_demo()>
                 <p>{if app.is_demo() { "Demo, nothing connected" } else { "Connected by USB" }}</p>
-                <p>{format!("Firmware {a}.{b}.{c}, {rate} kHz")}</p>
+                <p>
+                    {if session.recovery() {
+                        "Recovery mode".to_string()
+                    } else {
+                        format!("Firmware {a}.{b}.{c}, {rate} kHz")
+                    }}
+                </p>
             </div>
         }
     };

@@ -7,7 +7,7 @@
 //! ```
 
 use crate::keyboard::Lock;
-use crate::{time, usb};
+use crate::usb;
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
 use cortex_m::asm;
@@ -16,6 +16,7 @@ use heh87_board::clock::CORE_HZ;
 use heh87_board::pac::{adc, adccommon, dma, gpio::vals::Ospeedr, timer::vals as tim};
 use heh87_board::pac::{interrupt, ADC1, ADC123_COMMON, ADC2, ADC3, DMA2, GPIOA, GPIOB, GPIOC, GPIOE, RCC, TIM8};
 use heh87_board::{pins, wiring};
+use heh87_usb::time;
 use heh_keyboard::heh87::KEYS;
 use heh_keyboard::storage::Shared;
 use wiring::{Frame, ADDRESSES, CHANNELS, RANKS, SAMPLES, STEPS};

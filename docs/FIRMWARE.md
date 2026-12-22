@@ -270,6 +270,11 @@ Keep the boot loader small and never replace it this way. Make a file for the pa
 cargo run -p heh-protocol --example image -- HEH87 1.2.0 firmware.bin firmware.heh
 ```
 
+For firmware that does not work, give the boot loader a way to take an image itself. `heh_keyboard::recovery` is a
+`Device` for that: it reports `Features::RECOVERY`, and the page then offers to install firmware and nothing
+else. Go there if there is no firmware, or if the first key is held down when the power comes on: `recovery::held`
+decides that from the raw samples. [`firmware/loader`](../firmware/loader) shows all of it.
+
 Images are not signed. Anything on the computer that may talk to the keyboard can replace its
 firmware, so check a signature in step 3 if your users need that protection.
 
@@ -277,4 +282,4 @@ On the HEH87, the W25Q128 flash chip has plenty of room for the second image. Th
 to go in through the SWD header, which the page can do with `crates/heh-flash`. For another board with
 an STM32F72x or F73x, change `FIRST_FLASH` in `crates/heh-web/src/config.rs` and put your files next to the
 page. The board uses the USB pins PB14 and PB15, and we found no sign that
-the boot loader inside the STM32F723 listens there.
+the boot loader inside the STM32F723 listens there. After that, the board's own boot loader takes firmware over USB.

@@ -554,10 +554,45 @@ const tests = {
     await p.waitForSelector('text="Version 0.2.0 is installed."');
   },
 
+  async 'a keyboard in recovery mode gets firmware with one click'(open) {
+    const p = await open({ hid: ['recovery'] }, '#flash');
+    await p.waitForSelector('text="Hold Esc and plug it in again"');
+    await shot(p, 'recovery-how');
+    await p.click('text="Choose the keyboard"');
+    await p.waitForSelector('text="Your HEH87 is in recovery mode"');
+    assert.deepEqual(await pages(p), ['Firmware', 'Manual']);
+    await nav(p, 'Manual');
+    await nav(p, 'Firmware');
+    await p.waitForSelector('text="Install version 0.3.0"');
+    await shot(p, 'recovery');
+    await p.setInputFiles('input[accept=".heh"]', {
+      name: 'other.heh', mimeType: 'application/octet-stream', buffer: firmware('HEH65', [0, 2, 0], bytes(900, 1)),
+    });
+    await p.waitForSelector('text="This firmware is for HEH65, not for HEH87."');
+    await p.click('text="Install version 0.3.0"');
+    await p.waitForSelector('text=/Installing firmware, \\d+ %/');
+    await p.waitForSelector('text=/then choose Connect keyboard/');
+    await p.click('text="Connect keyboard"');
+    await p.waitForSelector('h1:text-is("Keys")');
+    assert((await pages(p)).includes('Actuation'));
+  },
+
+  async 'recovery mode can be left without installing'(open) {
+    const p = await open({ hid: ['recovery'] });
+    await p.click('text="Connect keyboard"');
+    await p.click('text="Start without installing"');
+    await p.waitForSelector('text=/^The keyboard restarts/');
+    await p.evaluate(() => window.unplug());
+    await p.evaluate(() => window.replug());
+    await p.waitForSelector('h1:text-is("Keys")');
+    assert.equal(await p.locator('.toast.error').count(), 0);
+  },
+
   async 'a new keyboard gets its first firmware through a probe'(open) {
     for (const kind of ['dap', 'stlink']) {
       const p = await open({ usb: kind });
-      await p.click('text="Flash a new keyboard"');
+      await p.click('text="Install firmware"');
+      await p.click('summary');
       if (kind === 'stlink') await p.click('.segmented >> text="ST-Link"');
       await p.waitForSelector('text="Version 0.3.0 and the boot loader."');
       await p.click('text="Choose the probe and flash"');
@@ -574,6 +609,7 @@ const tests = {
 
   async 'a loose wire is explained, and it can be tried again'(open) {
     const p = await open({ usb: 'loose' }, '#flash');
+    await p.click('summary');
     for (let i = 0; i < 2; i++) {
       await p.click('text="Choose the probe and flash"');
       await p.waitForSelector('text=/no controller answers. Check SWDIO/');

@@ -1,9 +1,9 @@
-//! Updates, and the first firmware of a new keyboard.
+//! Updates, and firmware for a keyboard without any.
 
-use super::update::{beside, open, version, Choose, Firmware as File, Update};
+use super::update::{beside, open, version, Choose, Firmware as File, Recovery, Update};
 use crate::{
     config::FIRST_FLASH,
-    probe,
+    link, probe,
     state::{use_app, LinkState},
     ui::Segmented,
 };
@@ -19,6 +19,9 @@ pub fn Firmware() -> impl IntoView {
     let app = use_app();
     let demo = app.link.get_untracked() == LinkState::Demo;
     let known = app.session.with_untracked(|s| s.as_ref().is_some_and(|s| s.board.name == FIRST_FLASH));
+    if app.in_recovery() {
+        return view! { <section class="panel"><Recovery /></section> }.into_any();
+    }
     let both = demo || known;
     let first = RwSignal::new(demo);
     let tab = move |name: &'static str, this: bool| {
@@ -35,9 +38,50 @@ pub fn Firmware() -> impl IntoView {
             })}
         <section class="panel">
             <Show when=move || first.get() && both fallback=|| view! { <Update /> }>
-                <FirstFlash />
+                <EasyWay />
+                <details class="more">
+                    <summary>"It is not in the list: flash it with a debug probe"</summary>
+                    <FirstFlash />
+                </details>
             </Show>
         </section>
+    }
+    .into_any()
+}
+
+/// The boot loader takes firmware over the normal cable.
+#[component]
+fn EasyWay() -> impl IntoView {
+    let app = use_app();
+    view! {
+        <p>
+            "No firmware, or one that does not work? The boot loader in the keyboard can still get a new one through the normal USB cable. Your settings and the calibration stay."
+        </p>
+        <p class="hint">"We have tried this with a simulated keyboard only, not with a real one yet."</p>
+        <ol class="guide">
+            <li>
+                <h3>"Unplug the keyboard"</h3>
+            </li>
+            <li>
+                <h3>"Hold Esc and plug it in again"</h3>
+                <p>"Press Esc right down, plug the cable in, and let go after two seconds. The keyboard is now in recovery mode: it stays dark and types nothing."</p>
+                <p class="hint">
+                    "No switches yet? Press the button RESET on the back twice, quickly. A keyboard without firmware needs neither: it waits by itself."
+                </p>
+            </li>
+            <li>
+                <h3>"Choose it"</h3>
+                <p>{format!("The list of the browser calls it \u{201c}{FIRST_FLASH} recovery\u{201d}. Then install the firmware with one click.")}</p>
+                <div class="tools">
+                    <button type="button" class="primary" disabled=link::hid().is_none() on:click=move |_| app.connect()>
+                        "Choose the keyboard"
+                    </button>
+                </div>
+                <Show when=|| link::hid().is_none()>
+                    <p class="warning">"This browser has no WebHID. Use Chrome, Edge or another Chromium browser."</p>
+                </Show>
+            </li>
+        </ol>
     }
 }
 
@@ -143,7 +187,7 @@ fn FirstFlash() -> impl IntoView {
     };
     view! {
         <p>
-            {format!("A new {FIRST_FLASH} has an empty controller, which USB cannot reach. The first firmware goes in through a debug probe, a small USB adapter. You need it only once: later updates use the normal cable.")}
+            {format!("A {FIRST_FLASH} whose controller is completely empty has no boot loader either, and USB cannot reach it. Both go in through a debug probe, a small USB adapter. That is needed only once, and whoever makes the board should have done it.")}
         </p>
         <p class="hint">
             "We have tried this with simulated probes only, not with a real one yet."

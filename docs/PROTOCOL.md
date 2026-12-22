@@ -130,7 +130,8 @@ Feature bits: 0 rapid trigger, 1 continuous rapid trigger, 2 SOCD, 3 dynamic key
 4 tap or hold, 5 toggle, 6 macros, 7 n-key rollover, 8 temperature compensation, 9 own
 effects, 10 LED streaming, 11 bootloader command, 12 switch curves, 13 key on release,
 14 key groups, 15 repeating macros, 16 painted lights, 17 profile names, 18 firmware updates,
-19 controller, 20 indicators, 21 mouse keys, 22 the keycodes `0002`, `010C`–`011B` and `6000`.
+19 controller, 20 indicators, 21 mouse keys, 22 the keycodes `0002`, `010C`–`011B` and `6000`,
+23 recovery mode: this is the boot loader, which knows only `01` to `03`, `05`, `13` and `40` to `42`.
 
 ### Settings
 

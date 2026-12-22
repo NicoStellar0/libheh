@@ -22,6 +22,8 @@ of the chip. See [the first board](#the-first-board).
 - Draws 60 light pictures per second for the 97 LEDs below the keys and the 20 of the
   underglow, and never more than about 600 mA. It dims them from 70 °C on and
   turns them off at 85 °C.
+- Has a recovery mode in the boot loader: without working firmware the page can still send a new
+  one over the normal cable. See [below](#recovery-mode).
 - Installs updates that the page sends. An update that does not work five times in
   a row is replaced by the firmware before it. Losing power on the way is harmless.
 - Types without its flash chip too, but then forgets its settings.
@@ -64,6 +66,25 @@ rustup component add llvm-tools
 The keyboard installs it after a restart. That takes up to a minute. The boot
 loader is never replaced this way.
 
+## Recovery mode
+
+The boot loader is a USB device of its own, *HEH87 recovery*, that understands just enough of
+[the protocol](../docs/PROTOCOL.md) to take an image. It uses HID like the firmware, so it needs no driver and
+the page works with it. It waits there instead of starting the firmware if
+
+- there is no firmware,
+- Esc is held down when the power comes on. The boot loader looks at the raw value of all sensors: Esc has to
+  see more than about 300 Gs, and most other keys less. It needs no calibration, and the
+  firmware may be as broken as it likes. If the key is not let go within ten seconds, the sensor is
+  probably broken and the firmware starts,
+- RESET is pressed twice within half a second, which also works without switches. If the firmware
+  crashes before that time is over, pressing it once is enough, or
+- the firmware asks for it, because of Fn and Esc or the command `14`.
+
+ST's own USB loader, which BOOT0 would start, most likely cannot help: by all we know it uses the pins PA11 and PA12, and
+those are not connected on this board. So a completely empty controller needs a debug probe once. If somebody assembles
+the boards for you, let them program `heh87-loader.bin` at least.
+
 ## Test it
 
 ```bash
@@ -86,7 +107,8 @@ real chip, such as a clock out of its range or a write to flash that is not eras
 | Folder | Content |
 | --- | --- |
 | `app` | The firmware: `scan`, `usb`, `lights`, and `main` for flash and watchdog |
-| `loader` | The boot loader, first 64 KB of flash |
+| `loader` | The boot loader with its recovery mode, first 64 KB of flash |
+| `usb` | The USB core and its PHY, for both of them |
 | `board` | What both need, and tables that can be tested on a computer |
 | `emulator` | The board in software, and the tests |
 | `*.csv`, `*.json` | Sensor wiring and key positions from the PCB, which the tests compare with |
@@ -112,6 +134,8 @@ debugger.
    parts at once. Compare what arrives in `SAMPLED` with a voltmeter.
 7. **LEDs**: one zone at a time, at low brightness first, with a look at the 5 V supply.
 8. **Update** from the page, once with the plug pulled halfway.
+9. **Recovery**: hold Esc with several kinds of switches, and compare the raw values of Esc with the limit in
+   `heh_keyboard::recovery`. Also check that the keyboard never goes there by itself.
 
 Before selling any, ask [pid.codes](https://pid.codes) for a USB id. The one in here is
 only for testing.

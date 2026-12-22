@@ -1,6 +1,7 @@
 mod common;
 use common::*;
 use heh_keyboard::install::{confirm, prepare, IMAGE_ROOM};
+use heh_keyboard::recovery::{self, Recovery};
 use heh_keyboard::storage::{load, work};
 use heh_protocol::update::{crc32, CHUNK};
 use heh_protocol::*;
@@ -315,5 +316,47 @@ fn a_power_cut_during_installation_never_ends_without_firmware() {
         program.power = Power(None);
         prepare(&mut chip, &mut program).unwrap();
         assert!(program.bytes == old.bytes, "restoring, {n} operations");
+    }
+}
+
+#[test]
+fn a_board_without_firmware_gets_some() {
+    let mut chip = Chip::new();
+    let mut program = internal(&[]);
+    prepare(&mut chip, &mut program).unwrap();
+    let recovery = RefCell::new(Recovery::new("HEH87", "HEH", Mcu::Stm32F7, [1, 0, 0], IMAGE_ROOM));
+    let new = image(150_001, 2);
+    assert_eq!(
+        recovery.borrow_mut().update_begin(ImageHeader { board: Name::new("HEH88"), ..header(&new) }),
+        Err(Status::Invalid)
+    );
+    recovery.borrow_mut().update_begin(header(&new)).unwrap();
+    for (i, chunk) in new.chunks(CHUNK).enumerate() {
+        while recovery.borrow_mut().update_write((i * CHUNK) as u32, chunk) == Err(Status::Busy) {
+            assert!(recovery::work(&mut chip, &recovery));
+        }
+    }
+    while recovery.borrow_mut().update_finish() == Err(Status::Busy) {
+        assert!(recovery::work(&mut chip, &recovery));
+    }
+    assert_eq!(recovery.borrow_mut().update_finish(), Ok(()));
+    prepare(&mut chip, &mut program).unwrap();
+    assert!(program.bytes == internal(&new).bytes);
+
+    // It never comes up: the board is empty again, and asks for another one.
+    (0..5).for_each(|_| prepare(&mut chip, &mut program).unwrap());
+    assert!(program.bytes == internal(&[]).bytes);
+}
+
+#[test]
+fn recovery_answers_everything_without_a_keyboard() {
+    let mut recovery = Recovery::new("HEH87", "HEH", Mcu::Stm32F7, [1, 0, 0], IMAGE_ROOM);
+    assert!(recovery.capabilities().features.has(Features::RECOVERY));
+    for command in 0..=255 {
+        for payload in [&[][..], &[0; 55], &[255; 55], &CONFIRM] {
+            let request = Packet::new(command, 1, 0, payload);
+            let reply = handle(&mut recovery, &request.0);
+            assert!(reply.action != Action::Install && reply.action != Action::Bootloader, "{command:#x}");
+        }
     }
 }

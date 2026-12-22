@@ -2,10 +2,11 @@
 
 use core::cell::RefCell;
 use critical_section::Mutex;
-use heh87_board::pac;
+use heh87_board::{note, pac};
 use heh_keyboard::heh87::{GLOW, KEYS};
 use heh_keyboard::storage::Shared;
 use heh_keyboard::Board;
+use heh_protocol::Action;
 
 pub type Keyboard = heh_keyboard::Keyboard<KEYS, GLOW>;
 
@@ -40,7 +41,12 @@ pub fn put(keyboard: &'static mut Keyboard) {
     critical_section::with(|cs| KEYBOARD.replace(cs, Some(keyboard)));
 }
 
-pub fn restart() -> ! {
+/// Restarts the keyboard, into the recovery mode of the boot loader if that is
+/// what somebody wants.
+pub fn leave(action: Action) -> ! {
+    if action == Action::Bootloader {
+        note::write(note::RECOVER);
+    }
     // Dark first: the LEDs would keep their last colours.
     for zone in crate::lights::SUPPLIES {
         heh87_board::pins::set(pac::GPIOE, zone, false);

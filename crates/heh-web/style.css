@@ -459,6 +459,8 @@ th { text-align: left; font-weight: 550; }
 /* Firmware. */
 .plain { margin: 1.2rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; color: var(--soft); }
 .plain li::marker { color: var(--edge); }
+.more { margin-top: 0.4rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
+.more > summary { cursor: pointer; margin-bottom: 0.8rem; font-weight: 600; }
 .guide { margin: 1.8rem 0 0; padding: 0; list-style: none; counter-reset: step; }
 .guide > li { position: relative; counter-increment: step; padding: 0 0 2rem 3.2rem; }
 .guide > li::before {

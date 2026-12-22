@@ -14,6 +14,7 @@ pub mod heh87;
 pub mod install;
 mod keyboard;
 mod lights;
+pub mod recovery;
 mod report;
 pub mod storage;
 mod update;

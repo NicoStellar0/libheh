@@ -65,8 +65,14 @@ impl Session {
             .map(|(z, _)| z)
             .collect()
     }
+    /// The boot loader answers, and waits for firmware.
+    pub fn recovery(&self) -> bool {
+        self.has(Features::RECOVERY)
+    }
     pub fn offers(&self, page: Page) -> bool {
         match page {
+            Page::Firmware | Page::Manual if self.recovery() => true,
+            _ if self.recovery() => false,
             Page::Lighting => !self.zones().is_empty(),
             Page::Layout => !self.board.groups.is_empty(),
             Page::Macros => self.caps.macros > 0 && self.has(Features::MACROS),
@@ -195,6 +201,10 @@ impl App {
     pub fn has(&self, f: Features) -> bool {
         self.session().has(f)
     }
+    /// See [`Session::recovery`].
+    pub fn in_recovery(&self) -> bool {
+        self.session.with_untracked(|s| s.as_ref().is_some_and(|s| s.recovery()))
+    }
     pub fn active_profile(&self) -> u8 {
         self.settings.with_untracked(|s| s.profile)
     }
@@ -219,7 +229,8 @@ impl App {
     }
     fn show(&self, toast: Toast) {
         let app = *self;
-        let time = if toast.error { 9000 } else { 2500 };
+        // Longer texts take longer to read.
+        let time = if toast.error { 9000 } else { (toast.text.len() as u32 * 70).max(2500) };
         self.toast.set(Some(toast.clone()));
         spawn_local(async move {
             TimeoutFuture::new(time).await;
@@ -301,6 +312,10 @@ impl App {
                 self.client.set_value(Some(client.clone()));
                 self.sim.set_value(sim);
                 self.link.set(state);
+                if self.in_recovery() {
+                    self.page.set(Page::Firmware);
+                    return;
+                }
                 self.page.set(page);
                 self.poll(client, generation);
             }
@@ -315,6 +330,14 @@ impl App {
         let hello = c.hello().await?;
         let caps = c.capabilities().await?;
         let board = c.board(&caps).await?;
+        if caps.features.has(Features::RECOVERY) {
+            // Nothing else is there to load.
+            self.calibration.set(Vec::new());
+            self.analog.set(Vec::new());
+            self.dirty.set(false);
+            self.session.set(Some(Arc::new(Session { hello, caps, board })));
+            return Ok(());
+        }
         let settings = c.settings().await?;
         let profile = c.profile(&caps, settings.profile).await?;
         let mut lighting = [Lighting::default(); 2];
@@ -371,6 +394,7 @@ impl App {
     /// The keyboard is gone. Right after saving it has only restarted, because
     /// it now is, or no longer is, a controller as well.
     fn lost(&self, why: &str) {
+        let why = if self.in_recovery() { "The keyboard was unplugged." } else { why };
         if self.saved.get_value().is_some_and(|(at, _)| now() - at < 3000.0) {
             self.say("Saved. The keyboard restarts, so that the computer notices the controller.");
         } else {
@@ -686,11 +710,28 @@ impl App {
                     app.say("Installed on the simulated board. A real one restarts now.");
                 }
                 Ok(()) => {
-                    app.say("Sent and checked. The keyboard installs it now. Leave it plugged in, it connects again within a minute.");
+                    // The browser has not met the keyboard itself yet, only its
+                    // boot loader.
+                    app.say(if app.in_recovery() {
+                        "Sent and checked. The keyboard installs it now. Leave it plugged in for a minute, then choose Connect keyboard."
+                    } else {
+                        "Sent and checked. The keyboard installs it now. Leave it plugged in, it connects again within a minute."
+                    });
                     app.disconnect();
                 }
                 Err(e) => app.fail(format!("{e} The firmware was not changed.")),
             }
+        });
+    }
+
+    /// Leave the recovery mode with whatever firmware is there.
+    pub fn start_firmware(&self) {
+        let app = *self;
+        self.send(move |c| async move {
+            c.reboot().await?;
+            app.say("The keyboard restarts. If it has no firmware that works, it comes back in recovery mode.");
+            app.disconnect();
+            Ok(())
         });
     }
 

@@ -449,15 +449,13 @@ dependencies = [
  "embassy-futures",
  "embassy-sync",
  "embassy-time",
- "embassy-time-driver",
- "embassy-time-queue-utils",
  "embassy-usb",
  "embassy-usb-driver",
- "embassy-usb-synopsys-otg",
  "heh-fx",
  "heh-keyboard",
  "heh-protocol",
  "heh87-board",
+ "heh87-usb",
  "static_cell",
  "stm32-metapac",
 ]
@@ -468,9 +466,36 @@ version = "0.1.0"
 dependencies = [
  "cortex-m",
  "cortex-m-rt",
+ "critical-section",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-time",
+ "embassy-usb",
  "heh-keyboard",
+ "heh-protocol",
  "heh87-board",
+ "heh87-usb",
+ "static_cell",
  "stm32-metapac",
+]
+
+[[package]]
+name = "heh87-usb"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-time-driver",
+ "embassy-time-queue-utils",
+ "embassy-usb",
+ "embassy-usb-driver",
+ "embassy-usb-synopsys-otg",
+ "heh-protocol",
+ "heh87-board",
+ "static_cell",
 ]
 
 [[package]]

@@ -1,15 +1,26 @@
 //! Runs before the firmware: installs a waiting update, puts the old firmware
 //! back if the new one never came up, and starts it. What it does and in which
 //! order is in `heh_keyboard::install`, together with its tests.
+//!
+//! Instead of starting the firmware it waits for a new one over USB, if
+//!
+//! - there is none, or
+//! - Esc is held down while the keyboard is plugged in, or
+//! - RESET is pressed twice, or
+//! - the firmware asks for it.
 #![no_std]
 #![no_main]
 
+mod recovery;
+
 use cortex_m::{asm, Peripherals};
 use heh87_board::pac::flash::vals::Psize;
-use heh87_board::pac::FLASH;
-use heh87_board::{clock, flash::W25q, APP, APP_SECTORS};
+use heh87_board::pac::{FLASH, RCC};
+use heh87_board::{clock, flash::W25q, note, peek, APP, APP_SECTORS};
 use heh_keyboard::install::{prepare, Program, IMAGE_ROOM};
+use heh_keyboard::recovery::held;
 use heh_keyboard::storage::{Fault, PAGE};
+use recovery::recover;
 use stm32_metapac as _;
 
 const RAM: core::ops::RangeInclusive<u32> = 0x2000_0000..=0x2004_0000;
@@ -87,25 +98,59 @@ impl Program for Internal {
     }
 }
 
+/// Why the controller has started.
+#[derive(Clone, Copy, PartialEq)]
+enum Start {
+    Power,
+    /// The button RESET.
+    Button,
+    /// The firmware, or its watchdog.
+    Itself,
+}
+
+fn start() -> Start {
+    let flags = RCC.csr().read();
+    // They add up until somebody clears them.
+    RCC.csr().modify(|w| w.set_rmvf(true));
+    if flags.porrstf() || flags.borrstf() {
+        Start::Power
+    } else if flags.sftrstf() || flags.wdgrstf() || flags.wwdgrstf() || flags.lpwrrstf() {
+        Start::Itself
+    } else {
+        Start::Button
+    }
+}
+
 #[cortex_m_rt::entry]
 fn main() -> ! {
     // SAFETY: nothing else runs here.
     let mut core = unsafe { Peripherals::steal() };
+    let (start, message) = (start(), note::read());
+    note::write(note::NOTHING);
     core.SCB.enable_icache();
     clock::loader();
     let mut flash = W25q::new(clock::LOADER_HZ);
     let _ = prepare(&mut flash, &mut Internal);
     FLASH.cr().modify(|w| w.set_lock(true));
 
-    let mut start = [0; 8];
-    Internal.read(0, &mut start);
-    let [stack, reset] = [0, 4].map(|i| u32::from_le_bytes([start[i], start[i + 1], start[i + 2], start[i + 3]]));
-    if !RAM.contains(&stack) || !(APP..APP + IMAGE_ROOM).contains(&reset) {
-        // Nothing to start. It takes a programmer to change that.
-        loop {
-            asm::wfi();
-        }
+    let mut vectors = [0; 8];
+    Internal.read(0, &mut vectors);
+    let [stack, reset] =
+        [0, 4].map(|i| u32::from_le_bytes([vectors[i], vectors[i + 1], vectors[i + 2], vectors[i + 3]]));
+    let nothing = !RAM.contains(&stack) || !(APP..APP + IMAGE_ROOM).contains(&reset);
+    let asked = match start {
+        // What is in memory then means nothing.
+        Start::Power => false,
+        Start::Button => message == note::STARTED,
+        Start::Itself => message == note::RECOVER,
+    };
+    // Not after every restart: Esc may be held down for its own sake.
+    let esc = start != Start::Itself && held(&peek::keys(clock::LOADER_HZ));
+    if nothing || asked || esc {
+        recover(core, esc && !nothing);
     }
+
+    note::write(note::STARTED);
     clock::reset();
     core.SCB.disable_icache();
     // SAFETY: the firmware sets up everything it needs by itself. No interrupt
