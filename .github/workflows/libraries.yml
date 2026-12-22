@@ -37,6 +37,7 @@ jobs:
       - run: trunk build --release
         working-directory: crates/heh-web
       - run: cargo build --locked -p heh-sim --example pipe
+      - run: cargo build --locked -p heh-flash --features sim --example probe
       - name: Install the browser
         run: npm install --no-save --prefix e2e playwright@1 && npx --prefix e2e playwright install --with-deps chromium
       - run: node e2e/check.js crates/heh-web/dist e2e/shots

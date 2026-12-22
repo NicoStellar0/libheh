@@ -2,6 +2,7 @@ mod config;
 mod keys;
 mod link;
 mod pages;
+mod probe;
 mod state;
 mod switches;
 mod ui;
@@ -59,6 +60,15 @@ fn take_shared(app: App, hash: &str) -> bool {
     code.is_some()
 }
 
+/// `#manual`, or one chapter of it.
+fn take_chapter(app: App, hash: &str) -> bool {
+    let chapter = hash.strip_prefix('#').filter(|h| *h == "manual" || h.starts_with(pages::CHAPTER));
+    if let Some(chapter) = chapter {
+        app.chapter.set(chapter.strip_prefix(pages::CHAPTER).unwrap_or_default().into());
+    }
+    chapter.is_some()
+}
+
 #[component]
 fn Root() -> impl IntoView {
     let app = App::new();
@@ -67,6 +77,8 @@ fn Root() -> impl IntoView {
     take_shared(app, &hash);
     let page = match hash.as_str() {
         "#demo" => Page::Keys,
+        "#flash" => Page::Firmware,
+        _ if take_chapter(app, &hash) => Page::Manual,
         _ if app.shared.with_untracked(|s| !s.is_empty()) => Page::Settings,
         _ => Page::Landing,
     };
@@ -76,8 +88,13 @@ fn Root() -> impl IntoView {
     }
     // A link opened in a tab that already shows this page.
     window_event_listener(ev::hashchange, move |_| {
-        if take_shared(app, &window().location().hash().unwrap_or_default()) {
+        let hash = window().location().hash().unwrap_or_default();
+        if take_shared(app, &hash) {
             app.page.set(Page::Settings);
+        } else if take_chapter(app, &hash) {
+            app.page.set(Page::Manual);
+        } else if hash == "#flash" {
+            app.page.set(Page::Firmware);
         }
     });
     state::watch_usb(app);
@@ -92,11 +109,11 @@ fn Root() -> impl IntoView {
         {move || {
             app.updating
                 .get()
-                .map(|done| {
+                .map(|(what, done)| {
                     view! {
                         <div class="toast-area">
                             <div class="toast">
-                                {format!("Installing firmware, {:.0} %. Do not unplug the keyboard.", done * 100.0)}
+                                {format!("{what}, {:.0} %. Do not unplug the keyboard.", done * 100.0)}
                                 <progress max="1" value=done.to_string()></progress>
                             </div>
                         </div>
@@ -115,6 +132,13 @@ struct Section {
     about: &'static str,
     /// Path of an icon in a box of 20.
     icon: &'static str,
+}
+
+impl Section {
+    /// The chapter of the manual has the same name.
+    fn chapter(&self) -> String {
+        self.name.to_lowercase().replace(' ', "-")
+    }
 }
 
 const fn section(page: Page, name: &'static str, about: &'static str, icon: &'static str) -> Section {
@@ -148,8 +172,14 @@ const NAV: &[(&str, &[Section])] = &[
             "M2.5 10H6l2.2-5.5 3.6 11L14 10h3.5"),
         section(Page::Layout, "Layout", "The keys you have mounted. All other positions stay silent.",
             "M3 3.5h6v5.2H3zM12 3.5h5v5.2h-5zM3 11.5h10v5H3zM16 11.5h1v5h-1z"),
-        section(Page::Settings, "Settings", "Polling, dead zones, profiles and firmware.",
+        section(Page::Settings, "Settings", "Polling, dead zones and profiles.",
             "M2.5 6h8.2M14.8 6h2.7M2.5 14h2.7M9.3 14h8.2M12.7 3.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2zM7.2 11.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2z"),
+        section(Page::Firmware, "Firmware", "New versions, and the first one for a new keyboard.",
+            "M7 7h6v6H7zM8.5 3.5V7M11.5 3.5V7M8.5 13v3.5M11.5 13v3.5M3.5 8.5H7M3.5 11.5H7M13 8.5h3.5M13 11.5h3.5"),
+    ]),
+    ("Help", &[
+        section(Page::Manual, "Manual", "Everything the keyboard and this page can do.",
+            "M10 5.4C8.2 4.2 5.8 3.9 3 4v11.3c2.8-.1 5.2.2 7 1.4 1.8-1.2 4.2-1.5 7-1.4V4c-2.8-.1-5.2.2-7 1.4zM10 5.4v11.3"),
     ]),
 ];
 
@@ -263,7 +293,21 @@ fn Shell() -> impl IntoView {
         <div class="shell" class:busy=app.busy inert=move || app.updating.get().is_some()>
             <nav aria-label="Sections">{nav}{device}</nav>
             <main>
-                {move || here().map(|s| view! { <header class="title"><h1>{s.name}</h1><p>{s.about}</p></header> })}
+                {move || {
+                    here().map(|s| {
+                        let help = (s.page != Page::Manual).then(|| {
+                            let open = move |_| app.read_manual(&s.chapter());
+                            view! { <button type="button" class="quiet" on:click=open>"Read the manual"</button> }
+                        });
+                        view! {
+                            <header class="title">
+                                <h1>{s.name}</h1>
+                                <p>{s.about}</p>
+                                {help}
+                            </header>
+                        }
+                    })
+                }}
                 {move || match app.page.get() {
                     Page::Landing => ().into_any(),
                     Page::Keys => view! { <pages::Keys /> }.into_any(),
@@ -277,6 +321,8 @@ fn Shell() -> impl IntoView {
                     Page::Test => view! { <pages::Tester /> }.into_any(),
                     Page::Layout => view! { <pages::Layout /> }.into_any(),
                     Page::Settings => view! { <pages::Settings /> }.into_any(),
+                    Page::Firmware => view! { <pages::Firmware /> }.into_any(),
+                    Page::Manual => view! { <pages::Manual /> }.into_any(),
                 }}
             </main>
         </div>
@@ -310,5 +356,17 @@ fn DemoLeds() -> impl IntoView {
                     .collect_view()}
             </select>
         </label>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_page_has_its_chapter() {
+        for s in NAV.iter().flat_map(|g| g.1).filter(|s| s.page != Page::Manual) {
+            assert!(pages::has_chapter(&s.chapter()), "{}", s.name);
+        }
     }
 }

@@ -37,8 +37,9 @@ cd firmware && cargo build --release
 
 ## Flash it
 
-The first time needs a debug probe on the SWD header, such as an ST-Link, and
-[probe-rs](https://probe.rs). The boot loader goes first:
+The easy way is the page: <https://heh87.vercel.app/#flash>. The [manual](../docs/MANUAL.md#first-flash)
+shows the wiring. While you develop, [probe-rs](https://probe.rs) is quicker, with the same debug
+probe. The boot loader goes first:
 
 ```bash
 probe-rs download --chip STM32F723VETx target/thumbv7em-none-eabihf/release/heh87-loader
@@ -50,17 +51,14 @@ probe-rs download --chip STM32F723VETx target/thumbv7em-none-eabihf/release/heh8
 probe-rs reset --chip STM32F723VETx
 ```
 
-After that the page can do it. Make a file for it, with the version from
-`Cargo.toml`:
+After that the page can do it over the normal cable. This makes the file `out/heh87.heh` for it,
+with the version from `Cargo.toml`, and also the boot loader as `out/heh87-loader.bin`:
 
 ```bash
-cargo install cargo-binutils && rustup component add llvm-tools
+rustup component add llvm-tools
 ```
 ```bash
-cargo objcopy --release --bin heh87-firmware -- -O binary firmware.bin
-```
-```bash
-cd .. && cargo run -p heh-protocol --example image -- HEH87 0.1.0 firmware/firmware.bin firmware/firmware.heh
+./pack.sh out
 ```
 
 The keyboard installs it after a restart. That takes up to a minute. The boot

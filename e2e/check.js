@@ -1,7 +1,9 @@
 // Drives the built site in Chromium: the demo, and a USB keyboard played by the
-// simulator behind a fake navigator.hid that loses and damages packets.
+// simulator behind a fake navigator.hid that loses and damages packets. Debug
+// probes are played in the same way, behind a fake navigator.usb.
 //
 //   cargo build -p heh-sim --example pipe
+//   cargo build -p heh-flash --features sim --example probe
 //   (cd crates/heh-web && trunk build)
 //   node e2e/check.js [dist folder] [folder for screenshots]
 const { chromium } = require('playwright');
@@ -14,20 +16,34 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const dist = path.resolve(process.argv[2] || path.join(root, 'crates/heh-web/dist'));
 const shots = process.argv[3] && path.resolve(process.argv[3]);
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-
-const server = http.createServer((req, res) => {
-  const file = path.join(dist, new URL(req.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
-  if (!file.startsWith(dist) || !fs.existsSync(file)) return res.writeHead(404).end();
-  res.writeHead(200, { 'content-type': types[path.extname(file)] || 'text/plain' });
-  fs.createReadStream(file).pipe(res);
-});
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp' };
 
 const crc32 = (data) => ~data.reduce((c, b) => {
   c ^= b;
   for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
   return c;
 }, -1) >>> 0;
+const bytes = (length, seed) => Buffer.from({ length }, (_, i) => ((i + seed) * 40503) >>> 7);
+const loader = bytes(9000, 3);
+loader.set([0, 0, 4, 0x20]);
+const firmware = (board, version, image) => {
+  const h = Buffer.alloc(36);
+  h.write('HEHF', 0); h.write(board, 4); h.set(version, 24);
+  h.writeUInt32LE(image.length, 28); h.writeUInt32LE(crc32(image), 32);
+  return Buffer.concat([h, image]);
+};
+const image = bytes(40001, 9);
+
+const server = http.createServer((req, res) => {
+  // Not the real ones, so that the firmware does not have to be built first.
+  if (req.url === '/firmware/heh87.heh') return res.writeHead(200).end(firmware('HEH87', [0, 3, 0], image));
+  if (req.url === '/firmware/heh87-loader.bin') return res.writeHead(200).end(loader);
+  const file = path.join(dist, new URL(req.url, 'http://x').pathname.replace(/\/$/, '/index.html'));
+  if (!file.startsWith(dist) || !fs.existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { 'content-type': types[path.extname(file)] || 'text/plain' });
+  fs.createReadStream(file).pipe(res);
+});
+
 const nav = (p, name) => p.click(`nav >> text="${name}"`);
 const pages = (p) => p.locator('nav button').allTextContents();
 const saveShown = (p) => p.locator('text="Save to keyboard"').isVisible();
@@ -516,14 +532,11 @@ const tests = {
     const p = await open({ hid: [] });
     await p.waitForSelector('.key');
     await p.click('text="Connect keyboard"');
-    await nav(p, 'Settings');
-    const image = Buffer.alloc(9000, 0x5a);
-    const file = (board) => {
-      const h = Buffer.alloc(36);
-      h.write('HEHF', 0); h.write(board, 4); h.set([0, 2, 0], 24);
-      h.writeUInt32LE(image.length, 28); h.writeUInt32LE(crc32(image), 32);
-      return { name: 'firmware.heh', mimeType: 'application/octet-stream', buffer: Buffer.concat([h, image]) };
-    };
+    await nav(p, 'Firmware');
+    await p.waitForSelector('text="Install version 0.3.0"');
+    const file = (board) => ({
+      name: 'firmware.heh', mimeType: 'application/octet-stream', buffer: firmware(board, [0, 2, 0], bytes(9000, 1)),
+    });
     await p.setInputFiles('input[accept=".heh"]', file('HEH65'));
     await p.waitForSelector('text="This firmware is for HEH65, not for HEH87."');
     await p.setInputFiles('input[accept=".heh"]', file('HEH87'));
@@ -537,8 +550,55 @@ const tests = {
     // The keyboard comes back by itself.
     await p.waitForSelector('text="Open the demo"');
     await p.evaluate(() => window.replug());
-    await nav(p, 'Settings');
-    await p.waitForSelector('.facts >> text="0.2.0"');
+    await nav(p, 'Firmware');
+    await p.waitForSelector('text="Version 0.2.0 is installed."');
+  },
+
+  async 'a new keyboard gets its first firmware through a probe'(open) {
+    for (const kind of ['dap', 'stlink']) {
+      const p = await open({ usb: kind });
+      await p.click('text="Flash a new keyboard"');
+      if (kind === 'stlink') await p.click('.segmented >> text="ST-Link"');
+      await p.waitForSelector('text="Version 0.3.0 and the boot loader."');
+      await p.click('text="Choose the probe and flash"');
+      await p.waitForSelector('text=/^(Erasing|Writing|Checking).* \\d+ %/');
+      await p.waitForSelector('.success');
+      await shot(p, `flash-${kind}`);
+      const flash = await p.evaluate(() => window.probeFlash());
+      const holds = Buffer.from(flash, 'base64');
+      assert(holds.subarray(0, loader.length).equals(loader), 'the boot loader differs');
+      assert(holds.subarray(0x10000, 0x10000 + image.length).equals(image), 'the firmware differs');
+      assert.equal(await p.evaluate(() => window.probeOpen()), false);
+    }
+  },
+
+  async 'a loose wire is explained, and it can be tried again'(open) {
+    const p = await open({ usb: 'loose' }, '#flash');
+    for (let i = 0; i < 2; i++) {
+      await p.click('text="Choose the probe and flash"');
+      await p.waitForSelector('text=/no controller answers. Check SWDIO/');
+      await p.waitForSelector('text="Choose the probe and flash"');
+    }
+  },
+
+  async 'the manual opens where it is needed'(open) {
+    const p = await open({}, '#demo');
+    const top = (id) => p.waitForFunction((i) => {
+      const y = document.getElementById(i)?.getBoundingClientRect().top;
+      return y !== undefined && Math.abs(y) < 60;
+    }, `manual-${id}`);
+    await nav(p, 'Actuation');
+    await p.click('text="Read the manual"');
+    await top('actuation');
+    await p.click('.manual aside >> text="Macros"');
+    await top('macros');
+    for (const image of await p.locator('.manual img').all()) {
+      await image.scrollIntoViewIfNeeded();
+      await p.waitForFunction((e) => e.complete && e.naturalWidth > 0, await image.elementHandle());
+    }
+    assert((await p.locator('.manual img').count()) > 8);
+    const other = await open({}, '#manual-lighting');
+    await other.waitForFunction(() => Math.abs(document.getElementById('manual-lighting').getBoundingClientRect().top) < 60);
   },
 
   async 'LEDs show on the lighting page, and on the start page when asked for'(open) {
@@ -614,7 +674,7 @@ const tests = {
     await p.waitForSelector('.key');
     await p.click('text="Connect keyboard"');
     await p.waitForSelector('nav');
-    assert.deepEqual(await pages(p), ['Keys', 'Actuation', 'Calibration', 'Test', 'Layout', 'Settings']);
+    assert.deepEqual(await pages(p), ['Keys', 'Actuation', 'Calibration', 'Test', 'Layout', 'Settings', 'Firmware', 'Manual']);
     await nav(p, 'Actuation');
     await p.click('text="W A S D"');
     assert.equal(await p.locator('text="Rapid trigger"').count(), 0);
@@ -662,6 +722,70 @@ async function fakeHid(page, args) {
   return board;
 }
 
+/// A debug probe, with a chip behind it unless it is `loose`.
+async function fakeUsb(page, kind) {
+  const probe = spawn(path.join(root, 'target/debug/examples/probe'), [kind], { stdio: ['pipe', 'pipe', 'inherit'] });
+  let [buffer, waiting] = [Buffer.alloc(0), []];
+  probe.stdout.on('data', (d) => {
+    buffer = Buffer.concat([buffer, d]);
+    while (buffer.length >= 4 && buffer.length >= 4 + buffer.readUInt32LE()) {
+      const end = 4 + buffer.readUInt32LE();
+      waiting.shift()(buffer.subarray(4, end).toString('base64'));
+      buffer = buffer.subarray(end);
+    }
+  });
+  const ask = (what, length, data = Buffer.alloc(0)) => {
+    const head = Buffer.alloc(5, what);
+    head.writeUInt32LE(length, 1);
+    probe.stdin.write(Buffer.concat([head, data]));
+  };
+  const answer = (what, length) => new Promise((r) => { waiting.push(r); ask(what, length); });
+  await page.exposeFunction('probeSend', (text) => { const d = Buffer.from(text, 'base64'); ask('o', d.length, d); });
+  await page.exposeFunction('probeReceive', (length) => answer('i', length));
+  await page.exposeFunction('probeFlash', () => answer('f', 0));
+  await page.addInitScript((st) => {
+    const bulk = (endpointNumber, direction) => ({ endpointNumber, direction, type: 'bulk', packetSize: 64 });
+    const face = (interfaceNumber, interfaceClass, interfaceName, endpoints) => {
+      const alternate = { alternateSetting: 0, interfaceClass, interfaceName, endpoints };
+      return { interfaceNumber, claimed: false, alternate, alternates: [alternate] };
+    };
+    const debug = st
+      ? face(0, 0xff, 'ST-Link Debug', [bulk(1, 'in'), bulk(1, 'out'), bulk(2, 'in')])
+      : face(2, 0xff, 'CMSIS-DAP v2 Interface', [bulk(4, 'out'), bulk(5, 'in')]);
+    const [send, receive] = st ? [1, 1] : [4, 5];
+    let claimed = false;
+    const ready = (e, right) => {
+      if (!device.opened || !claimed || e !== right) throw new DOMException(`Endpoint ${e} is not ready`, 'NotFoundError');
+    };
+    const device = {
+      opened: false,
+      vendorId: st ? 0x0483 : 0x2e8a,
+      productId: st ? 0x374b : 0x000c,
+      productName: st ? 'STM32 STLink' : 'Debug Probe (CMSIS-DAP)',
+      configuration: { configurationValue: 1, interfaces: st ? [debug] : [face(0, 2, 'CDC', []), debug] },
+      async open() { this.opened = true; },
+      async close() { this.opened = claimed = false; },
+      async claimInterface(n) { claimed = n === debug.interfaceNumber; },
+      async transferOut(endpoint, data) {
+        ready(endpoint, send);
+        await window.probeSend(btoa(String.fromCharCode(...data)));
+        return { status: 'ok', bytesWritten: data.length };
+      },
+      async transferIn(endpoint, length) {
+        ready(endpoint, receive);
+        if (length % 64) throw new DOMException('babble', 'NetworkError');
+        const text = atob(await window.probeReceive(length));
+        if (!text) return new Promise(() => {});
+        return { status: 'ok', data: new DataView(Uint8Array.from(text, (c) => c.charCodeAt()).buffer) };
+      },
+    };
+    const usb = { requestDevice: async ({ filters }) => { if (!filters.length) throw new TypeError(); return device; } };
+    Object.defineProperty(Navigator.prototype, 'usb', { configurable: true, get: () => usb });
+    window.probeOpen = () => device.opened;
+  }, kind === 'stlink');
+  return probe;
+}
+
 (async () => {
   await new Promise((r) => server.listen(0, r));
   if (shots) fs.mkdirSync(shots, { recursive: true });
@@ -669,7 +793,7 @@ async function fakeHid(page, args) {
   let failed = 0;
   const run = async ([name, test]) => {
     const [cleanup, noise] = [[], []];
-    const open = async ({ hid, ...options }, hash = '') => {
+    const open = async ({ hid, usb, ...options }, hash = '') => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...options });
       const page = await context.newPage();
       page.setDefaultTimeout(15000);
@@ -678,6 +802,7 @@ async function fakeHid(page, args) {
       page.on('pageerror', (e) => noise.push(e.message));
       cleanup.push(() => context.close());
       if (hid) { const board = await fakeHid(page, hid); cleanup.push(() => board.kill()); }
+      if (usb) { const probe = await fakeUsb(page, usb); cleanup.push(() => probe.kill()); }
       await page.goto(`http://localhost:${server.address().port}/${hash}`);
       if (hash) await page.waitForSelector('nav');
       cleanup.page = page;

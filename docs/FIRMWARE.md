@@ -274,5 +274,7 @@ Images are not signed. Anything on the computer that may talk to the keyboard ca
 firmware, so check a signature in step 3 if your users need that protection.
 
 On the HEH87, the W25Q128 flash chip has plenty of room for the second image. The first firmware has
-to go in through the SWD header. The board uses the USB pins PB14 and PB15, and we found no sign that
+to go in through the SWD header, which the page can do with `crates/heh-flash`. For another board with
+an STM32F72x or F73x, change `FIRST_FLASH` in `crates/heh-web/src/config.rs` and put your files next to the
+page. The board uses the USB pins PB14 and PB15, and we found no sign that
 the boot loader inside the STM32F723 listens there.

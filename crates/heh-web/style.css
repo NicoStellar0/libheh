@@ -456,6 +456,56 @@ th { text-align: left; font-weight: 550; }
 .list h2:not(:first-child) { margin-top: 1.6rem !important; }
 .list h2 { margin-bottom: 0.5rem; }
 
+/* Firmware. */
+.plain { margin: 1.2rem 0 0; padding-left: 1.1rem; display: grid; gap: 0.3rem; color: var(--soft); }
+.plain li::marker { color: var(--edge); }
+.guide { margin: 1.8rem 0 0; padding: 0; list-style: none; counter-reset: step; }
+.guide > li { position: relative; counter-increment: step; padding: 0 0 2rem 3.2rem; }
+.guide > li::before {
+  content: counter(step); position: absolute; left: 0; top: -0.25rem; width: 1.9rem; height: 1.9rem; border-radius: 50%;
+  display: grid; place-items: center; background: var(--tint); color: var(--accent); font-weight: 550;
+}
+.guide > li:not(:last-child)::after { content: ""; position: absolute; left: 0.95rem; top: 2rem; bottom: 0.6rem; border-left: 1px solid var(--line); }
+.guide h3 { margin: 0 0 0.6rem; }
+.guide .hint { margin-top: 0.6rem; }
+.success { padding: 0.7rem 1rem; margin-block: 1rem; border-radius: 8px; background: var(--tint); }
+.wiring { margin: 1rem 0 0; }
+.wiring svg { display: block; width: min(100%, 30rem); }
+.wiring text { font-size: 13px; font-weight: 550; dominant-baseline: central; fill: var(--ink); }
+.wiring .end { text-anchor: end; }
+.wiring .number { font-weight: 400; fill: var(--soft); }
+.wiring .part-box { fill: var(--wash); stroke: var(--edge); }
+.wiring .pin { fill: light-dark(#c9a23c, #d6b456); stroke: var(--page); stroke-width: 1.5; }
+.wiring .off { opacity: 0.35; }
+.wiring .wire { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.wiring .yellow { stroke: #e3b505; }
+.wiring .orange { stroke: #e07b1a; }
+.wiring .black { stroke: light-dark(#1c1c1c, #8d9591); }
+
+/* Manual. */
+.title { position: relative; }
+.title .quiet { position: absolute; right: 0; top: 0; min-height: 2rem; }
+.manual { display: grid; grid-template-columns: minmax(0, 46rem) 11rem; gap: 0 4rem; }
+.manual aside { grid-column: 2; grid-row: 1; }
+.manual aside ul { position: sticky; top: 1.6rem; margin: 0; padding: 0 0 0 1.2rem; border-left: 1px solid var(--line); list-style: none; display: grid; gap: 0.45rem; font-size: 0.94rem; }
+.manual aside a { color: var(--soft); text-decoration: none; }
+.manual aside a:hover { color: var(--ink); }
+.manual article { grid-column: 1; }
+.manual article > :first-child { margin-top: 0; }
+.manual h2 { font-size: 1.5rem; margin: 3.4rem 0 0.8rem; padding-top: 1.6rem; border-top: 1px solid var(--line); letter-spacing: -0.02em; scroll-margin-top: 0; }
+.manual h3 { font-size: 1.08rem; margin: 1.8rem 0 0.4rem; scroll-margin-top: 1rem; }
+.manual p, .manual li { line-height: 1.6; }
+.manual p + p { margin-top: 0.8rem; }
+.manual :is(ul, ol) { margin: 0.6rem 0; padding-left: 1.3rem; }
+.manual li { margin-block: 0.25rem; max-width: 64ch; }
+.manual img { display: block; width: 100%; height: auto; margin: 1.2rem 0; border: 1px solid var(--line); border-radius: 10px; }
+.manual table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: 0.95rem; }
+.manual :is(th, td) { text-align: left; vertical-align: top; padding: 0.5rem 1rem 0.5rem 0; border-bottom: 1px solid var(--line); }
+.manual th { font-weight: 550; }
+.manual code { font: 0.9em ui-monospace, Consolas, monospace; background: var(--wash); padding: 0.1em 0.35em; border-radius: 4px; }
+.manual pre { background: var(--wash); padding: 0.9rem 1rem; border-radius: 8px; overflow-x: auto; }
+.manual pre code { padding: 0; background: none; }
+
 .toast-area { position: fixed; inset: auto 1rem 1.4rem; display: flex; justify-content: center; pointer-events: none; z-index: 10; }
 .toast { background: var(--ink); color: var(--page); padding: 0.7rem 1.2rem; border-radius: 10px; box-shadow: 0 0.6rem 1.6rem -0.6rem rgb(0 0 0 / 0.4); }
 .toast.error { background: var(--red); }
@@ -505,7 +555,9 @@ th { text-align: left; font-weight: 550; }
   .list[role="tablist"] { flex-flow: row wrap; }
   .bar .end { flex-wrap: wrap; }
   .bar button { white-space: nowrap; }
-  .landing .hero, .makers { grid-template-columns: minmax(0, 1fr); }
+  .landing .hero, .makers, .manual { grid-template-columns: minmax(0, 1fr); }
+  .manual aside { grid-column: 1; margin-bottom: 1.6rem; }
+  .manual aside ul { position: static; display: flex; flex-wrap: wrap; gap: 0.5rem 1.2rem; padding: 0; border: 0; }
   .makers { align-items: start; }
   /* Below this width a key would be too small to hit, so the board scrolls. */
   main .board { overflow-x: auto; padding-bottom: 1.6rem; margin-bottom: 0.4rem; }

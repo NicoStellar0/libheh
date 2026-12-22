@@ -40,7 +40,8 @@ pub fn Landing() -> impl IntoView {
             <header>
                 <span class="name"><Mark />"HEH web driver"</span>
                 <div class="links-row">
-                    <a href=docs("FIRMWARE.md") target="_blank" rel="noopener">"For firmware"</a>
+                    <a href="#manual">"Manual"</a>
+                    <a href="#flash">"Flash a new keyboard"</a>
                     <a href=REPOSITORY target="_blank" rel="noopener">"Source code"</a>
                 </div>
             </header>

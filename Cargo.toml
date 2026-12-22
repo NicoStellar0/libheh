@@ -15,6 +15,7 @@ heh-fx = { path = "crates/heh-fx", default-features = false }
 heh-keyboard = { path = "crates/heh-keyboard" }
 heh-sim = { path = "crates/heh-sim" }
 heh-client = { path = "crates/heh-client" }
+heh-flash = { path = "crates/heh-flash" }
 
 [workspace.lints.clippy]
 manual_is_multiple_of = "allow"

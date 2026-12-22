@@ -1,6 +1,7 @@
 //! Application state and everything that talks to the keyboard.
 
 use crate::{
+    config::FIRST_FLASH,
     link::{self, Link, Usb},
     pages::tester::{note, Press},
 };
@@ -28,7 +29,11 @@ pub enum Page {
     Test,
     Layout,
     Settings,
+    Firmware,
+    Manual,
 }
+
+const INSTALLING: &str = "Installing firmware";
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum LinkState {
@@ -67,6 +72,9 @@ impl Session {
             Page::Macros => self.caps.macros > 0 && self.has(Features::MACROS),
             Page::Controller => self.has(Features::CONTROLLER),
             Page::Indicators => self.has(Features::INDICATORS) && self.caps.per_key_leds > 0,
+            Page::Firmware => {
+                [Features::UPDATE, Features::BOOTLOADER].iter().any(|f| self.has(*f)) || self.board.name == FIRST_FLASH
+            }
             Page::Behaviour => self.caps.advanced_slots > 0 && BEHAVIOURS.iter().any(|f| self.has(*f)),
             _ => true,
         }
@@ -119,10 +127,12 @@ pub struct App {
     saved: StoredValue<Option<(f64, Page)>>,
     /// Settings that came with a link and wait to be loaded.
     pub shared: RwSignal<String>,
-    /// Share of a firmware image that has been sent.
-    pub updating: RwSignal<Option<f64>>,
+    /// What is being done with firmware right now, and the share that is done.
+    pub updating: RwSignal<Option<(&'static str, f64)>>,
     /// Frame of a running game. Replaces the preview.
     pub game_frame: RwSignal<Option<Vec<[u8; 3]>>>,
+    /// Chapter of the manual to open.
+    pub chapter: RwSignal<String>,
     /// What arrived at the computer while the test page is open.
     pub presses: RwSignal<Vec<Press>>,
     /// Start time and table of a running key recording.
@@ -168,6 +178,7 @@ impl App {
             saved: StoredValue::new(None),
             shared: RwSignal::new(String::new()),
             updating: RwSignal::new(None),
+            chapter: RwSignal::new(String::new()),
             game_frame: RwSignal::new(None),
             presses: RwSignal::new(Vec::new()),
             recording: RwSignal::new(None),
@@ -664,9 +675,9 @@ impl App {
     pub fn install(&self, header: ImageHeader, image: Vec<u8>) {
         let app = *self;
         let Some(client) = self.client() else { return };
-        self.updating.set(Some(0.0));
+        self.updating.set(Some((INSTALLING, 0.0)));
         spawn_local(async move {
-            let sent = |n: usize| app.updating.set(Some(n as f64 / image.len() as f64));
+            let sent = |n: usize| app.updating.set(Some((INSTALLING, n as f64 / image.len() as f64)));
             let result = client.install(&header, &image, sent).await;
             app.updating.set(None);
             match result {
@@ -681,6 +692,11 @@ impl App {
                 Err(e) => app.fail(format!("{e} The firmware was not changed.")),
             }
         });
+    }
+
+    pub fn read_manual(&self, chapter: &str) {
+        self.chapter.set(chapter.into());
+        self.page.set(Page::Manual);
     }
 
     pub fn upload_fx(&self, zone: Zone, slot: u8, code: Vec<u8>) {

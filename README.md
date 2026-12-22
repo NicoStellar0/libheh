@@ -36,11 +36,17 @@ libraries against a simulated HEH87.
   export, and links that carry a whole profile without any server.
 - 39 effects for per-key LEDs and underglow, colours painted key by key, [a small language](docs/EFFECTS.md)
   for your own, and Snake and Minesweeper on the keys.
-- Firmware updates from the page, on any controller.
+- Firmware updates from the page, on any controller, and the first flash of an empty board through
+  a debug probe. No tool to install.
 - 1, 2, 4 and 8 kHz polling, n-key rollover, layouts: all as far as the firmware
   offers them.
 
 ![Lighting effects, drawn by the code that runs in the keyboard](docs/images/lighting.png)
+
+## Set up a keyboard
+
+The [manual](docs/MANUAL.md) explains everything, from the first flash to the last light. The page
+shows it too.
 
 ## Use it for your keyboard
 
@@ -52,7 +58,7 @@ language. The [firmware of the HEH87](firmware) is the worked example.
 ## State of the project
 
 - The page and the libraries work and are tested against the simulator. They
-  have **not been tried on a physical keyboard yet**.
+  have **not been tried on a physical keyboard yet**, and flashing not on a real debug probe.
 - The [firmware of the HEH87](firmware) is written and passes its tests in an
   emulated STM32F723. The board itself does not exist yet.
 - 12 of the 17 listed switches use flux values that their maker publishes, most of
@@ -74,6 +80,15 @@ cargo install trunk --locked
 cd crates/heh-web && trunk serve --open
 ```
 
+The page offers to flash the firmware that lies next to it. To add it to a build:
+
+```bash
+rustup target add thumbv7em-none-eabihf && rustup component add llvm-tools
+```
+```bash
+(cd crates/heh-web && trunk build --release) && firmware/pack.sh crates/heh-web/dist/firmware
+```
+
 Linux hides HID devices from the browser at first. To allow yours, put this in
 `/etc/udev/rules.d/70-heh.rules` with your keyboard's vendor id, then plug it in
 again:
@@ -92,11 +107,13 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="1234", TAG+="uaccess"
 | `crates/heh-keyboard` | The three above as one complete keyboard, without drivers | keyboard and demo |
 | `crates/heh-sim` | Simulated HEH87 | demo and tests |
 | `crates/heh-client` | Host side of the protocol | browser |
+| `crates/heh-flash` | First flash of an STM32F72x/F73x through an ST-Link or CMSIS-DAP probe | browser |
 | `crates/heh-web` | The page | browser |
 | `firmware` | Firmware, boot loader and emulator of the HEH87, a workspace of its own | keyboard |
 | `switches` | The switch list | browser |
-| `e2e` | Browser tests, with a fake USB keyboard | CI |
+| `e2e` | Browser tests, with a fake USB keyboard and fake debug probes | CI |
 
+- [Manual](docs/MANUAL.md)
 - [Add it to your firmware](docs/FIRMWARE.md)
 - [Protocol](docs/PROTOCOL.md)
 - [Write a light effect](docs/EFFECTS.md)

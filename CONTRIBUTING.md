@@ -33,6 +33,14 @@ filled-in issue.
 
 `BUILTIN` is append-only, because keyboards store the position in that list.
 
+## Change the manual
+
+`docs/MANUAL.md` is also the page Manual. Every page has a chapter with its name. New screenshots come from:
+
+```bash
+node e2e/manual.js
+```
+
 ## Change the code
 
 These run in CI and should pass before a pull request:
@@ -51,6 +59,9 @@ The browser tests need Node and Playwright:
 
 ```bash
 cargo build -p heh-sim --example pipe
+```
+```bash
+cargo build -p heh-flash --features sim --example probe
 ```
 ```bash
 (cd crates/heh-web && trunk build)

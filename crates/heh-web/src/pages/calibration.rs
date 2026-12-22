@@ -234,7 +234,7 @@ pub fn Calibration() -> impl IntoView {
                     Step::Bottom => {
                         view! {
                             <h2>{move || format!("Press every key to the bottom: {} of {}", progress.get().0, progress.get().1)}</h2>
-                            <p>"Push each key all the way down and let it come back up. It turns blue once it is measured. Nothing is typed meanwhile."</p>
+                            <p>"Push each key all the way down and let it come back up. It changes its colour once it is measured. Nothing is typed meanwhile."</p>
                             <progress max=move || progress.get().1 value=move || progress.get().0></progress>
                             <div class="tools">
                                 <button type="button" on:click=move |_| stop()>"Stop here"</button>

@@ -17,10 +17,11 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown && rustup default stable
+      - run: rustup toolchain install stable --profile minimal -t wasm32-unknown-unknown -t thumbv7em-none-eabihf -c llvm-tools && rustup default stable
       - run: curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz | sudo tar -xz -C /usr/local/bin
       - run: trunk build --release
         working-directory: crates/heh-web
+      - run: firmware/pack.sh crates/heh-web/dist/firmware
       - uses: actions/upload-pages-artifact@v3
         with:
           path: crates/heh-web/dist

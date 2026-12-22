@@ -1,4 +1,4 @@
-use super::{share::Share, update::Update};
+use super::share::Share;
 use crate::{
     state::use_app,
     ui::{
@@ -300,23 +300,6 @@ pub fn Settings() -> impl IntoView {
                     <Share />
                     <h2>"Keyboard"</h2>
                     <dl class="facts">{facts}</dl>
-                    <Show when=move || app.has(Features::UPDATE)>
-                        <Update />
-                    </Show>
-                    <Show when=move || app.has(Features::BOOTLOADER) && !app.is_demo()>
-                        <button
-                            type="button"
-                            on:click=move |_| {
-                                app.send(move |c| async move {
-                                    c.bootloader().await?;
-                                    app.say("The keyboard is now waiting for new firmware");
-                                    Ok(())
-                                })
-                            }
-                        >
-                            "Start firmware update mode"
-                        </button>
-                    </Show>
                     <h2>"Start over"</h2>
                     <p class="hint">"Restores every setting of all profiles. Calibration is kept."</p>
                     <Show

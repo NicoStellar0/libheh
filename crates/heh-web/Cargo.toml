@@ -12,6 +12,7 @@ heh-core.workspace = true
 heh-fx = { workspace = true, features = ["compiler"] }
 heh-sim.workspace = true
 heh-client.workspace = true
+heh-flash.workspace = true
 leptos = { version = "0.8", features = ["csr"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
@@ -24,15 +25,21 @@ miniz_oxide = "0.8"
 base64 = "0.22"
 console_error_panic_hook = "0.1"
 
+[build-dependencies]
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+
 [dependencies.web-sys]
 version = "0.3"
 features = [
-    "Blob", "BlobPropertyBag", "CanvasRenderingContext2d", "Clipboard", "CssStyleDeclaration", "Document", "DomRect", "Element", "File", "FileList", "HtmlAnchorElement",
+    "Blob", "BlobPropertyBag", "CanvasRenderingContext2d", "Clipboard", "CssStyleDeclaration", "Document", "DomRect", "Element", "File", "FileList", "FontFaceSet", "HtmlAnchorElement",
     "HtmlCanvasElement", "HtmlElement", "HtmlInputElement", "HtmlSelectElement", "HtmlTextAreaElement", "KeyboardEvent", "Location",
-    "MediaQueryList", "Navigator", "Performance", "PointerEvent", "ScrollIntoViewOptions", "ScrollLogicalPosition", "Storage", "Url", "Window",
+    "MediaQueryList", "Navigator", "Performance", "PointerEvent", "Response", "ScrollIntoViewOptions", "ScrollLogicalPosition", "Storage", "Url", "Window",
     # WebHID, still marked unstable by web-sys
     "Hid", "HidCollectionInfo", "HidConnectionEvent", "HidDevice", "HidDeviceFilter", "HidDeviceRequestOptions",
     "HidInputReportEvent",
+    # WebUSB, for debug probes
+    "Usb", "UsbAlternateInterface", "UsbConfiguration", "UsbDevice", "UsbDeviceFilter", "UsbDeviceRequestOptions", "UsbDirection",
+    "UsbEndpoint", "UsbEndpointType", "UsbInTransferResult", "UsbInterface", "UsbOutTransferResult", "UsbTransferStatus",
 ]
 
 [lints]

@@ -1,0 +1,23 @@
+[package]
+name = "heh-flash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Writes the first firmware of a keyboard through an ST-Link or CMSIS-DAP probe, over any USB transport"
+
+[features]
+# A pretend probe with a pretend chip behind it, for tests and the page's own.
+sim = []
+
+[dev-dependencies]
+heh-flash = { path = ".", features = ["sim"] }
+heh-protocol.workspace = true
+futures = { version = "0.3", features = ["executor"] }
+
+[[example]]
+name = "probe"
+required-features = ["sim"]
+
+[lints]
+workspace = true

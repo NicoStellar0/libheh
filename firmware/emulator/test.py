@@ -6,6 +6,7 @@
 
 import concurrent.futures
 import inspect
+import re
 import struct
 import sys
 import time
@@ -13,6 +14,7 @@ import traceback
 import zlib
 
 from elftools.elf.elffile import ELFFile
+from unicorn.arm_const import *
 
 from board import FLASH, FLASH_SIZE, ROOT, TIM8, Board, Broken, Chip, need
 
@@ -531,6 +533,34 @@ def test_update():
         c.restart()
     need(c.installed()[:len(image)] == image, 'the update has not stayed')
     return f'{c.board.chip.erases} sectors erased'
+
+
+def test_first_flash():
+    """The routine that heh-flash puts into the RAM to write the flash."""
+    source = (ROOT / 'crates/heh-flash/src/chip.rs').read_text()
+    listed = source.split('pub const COPY')[1].split('=')[1].split(';')[0]
+    routine = b''.join(int(w.replace('_', ''), 16).to_bytes(4, 'little') for w in re.findall(r'0x\w+', listed))
+    need(len(routine) == 32, 'the routine is not found')
+    code, buffer, control = 0x20010000, 0x20011000, 0x40023C10
+    b = Board(bytearray(LOADER.ljust(FLASH_SIZE, b'\0')), Chip())
+    b.uc.reg_write(UC_ARM_REG_PRIMASK, 1)
+    for key in (0x45670123, 0xCDEF89AB):
+        b._store(control - 0x0C, key, 4)
+    for value in (0x222, 0x10222, 0x201):  # erase sector 4, then allow writing
+        b._store(control, value, 4)
+    data = FIRMWARE[:16384]
+    b.uc.mem_write(code, routine)
+    b.uc.mem_write(buffer, data)
+    registers = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
+    for register, value in zip(registers, (buffer, FLASH + APP, len(data) // 4, control - 4)):
+        b.uc.reg_write(register, value)
+    b.pc, end = code, code + 28
+    need(routine[28:30] == b'\x00\xbe', 'it does not end with a breakpoint')
+    b.uc.emu_start(code | 1, end, count=1_000_000)
+    need(not b.error, b.error)
+    need(b.uc.reg_read(UC_ARM_REG_PC) & ~1 == end, 'it does not end')
+    need(b.flash[APP:APP + len(data)] == data, 'something else was written')
+    need(b.flash[APP + len(data):APP + 0x10000] == b'\xff' * (0x10000 - len(data)), 'too much was written')
 
 
 def restarting():

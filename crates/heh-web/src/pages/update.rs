@@ -1,13 +1,13 @@
 //! New firmware over the same connection as everything else.
 
 use crate::state::use_app;
-use heh_protocol::{update::crc32, ImageHeader, Name, Reader, Wire};
+use heh_protocol::{update::crc32, Features, ImageHeader, Name, Reader, Wire};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 /// Check a file before anything is sent.
-fn open(file: &[u8], board: &str) -> Result<(ImageHeader, Vec<u8>), String> {
+pub fn open(file: &[u8], board: &str) -> Result<(ImageHeader, Vec<u8>), String> {
     let header = ImageHeader::read(&mut Reader::new(file)).ok_or("This is not a firmware file for this page.")?;
     let image = &file[ImageHeader::SIZE..];
     if header.board != Name::new(board) {
@@ -19,32 +19,68 @@ fn open(file: &[u8], board: &str) -> Result<(ImageHeader, Vec<u8>), String> {
     Ok((header, image.to_vec()))
 }
 
-fn version([a, b, c]: [u8; 3]) -> String {
+pub fn version([a, b, c]: [u8; 3]) -> String {
     format!("{a}.{b}.{c}")
 }
 
+/// A file next to the page. `None` if it is not there.
+pub async fn beside(name: &str) -> Option<Vec<u8>> {
+    let answer = JsFuture::from(window().fetch_with_str(&format!("firmware/{}", name.to_lowercase()))).await.ok()?;
+    let answer = answer.dyn_into::<web_sys::Response>().ok().filter(|a| a.ok())?;
+    let bytes = JsFuture::from(answer.array_buffer().ok()?).await.ok()?;
+    Some(js_sys::Uint8Array::new(&bytes).to_vec())
+}
+
+pub type Firmware = (ImageHeader, Vec<u8>);
+
+/// Lets the user choose a file for this board.
 #[component]
-pub fn Update() -> impl IntoView {
+pub fn Choose(
+    label: &'static str,
+    #[prop(into)] board: Signal<String>,
+    #[prop(into)] set: Callback<Firmware>,
+) -> impl IntoView {
     let app = use_app();
-    let ready = RwSignal::new(None::<(ImageHeader, Vec<u8>)>);
-    let board = move || app.session.with_untracked(|s| s.as_ref().map(|s| s.board.name.clone()).unwrap_or_default());
     let choose = move |e: leptos::ev::Event| {
         let Some(input) = e.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok()) else { return };
         let Some(file) = input.files().and_then(|f| f.get(0)) else { return };
         input.set_value("");
         spawn_local(async move {
             let bytes = JsFuture::from(file.array_buffer()).await.map(|b| js_sys::Uint8Array::new(&b).to_vec());
-            match bytes.map_err(|_| "The file could not be read.".into()).and_then(|b| open(&b, &board())) {
-                Ok(found) => ready.set(Some(found)),
+            let board = board.get_untracked();
+            match bytes.map_err(|_| "The file could not be read.".into()).and_then(|b| open(&b, &board)) {
+                Ok(found) => set.run(found),
                 Err(e) => app.fail(e),
             }
         });
     };
+    view! {
+        <label class="button">
+            {label}
+            <input type="file" accept=".heh" on:change=choose />
+        </label>
+    }
+}
+
+/// New firmware through the USB cable that is plugged in anyway.
+#[component]
+pub fn Update() -> impl IntoView {
+    let app = use_app();
+    let ready = RwSignal::new(None::<Firmware>);
+    let beside_page = RwSignal::new(None::<Firmware>);
+    let board =
+        Signal::derive(move || app.session.with(|s| s.as_ref().map(|s| s.board.name.clone()).unwrap_or_default()));
+    let installed = app.session.with_untracked(|s| s.as_ref().map(|s| s.hello.firmware).unwrap_or_default());
+    spawn_local(async move {
+        let name = board.get_untracked();
+        let found = beside(&format!("{name}.heh")).await.and_then(|f| open(&f, &name).ok());
+        beside_page.try_set(found);
+    });
     let practise = move |_| {
         let image: Vec<u8> = (0..30_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
-        let [a, b, c] = app.session().hello.firmware;
+        let [a, b, c] = installed;
         let header = ImageHeader {
-            board: Name::new(&board()),
+            board: Name::new(&board.get_untracked()),
             version: [a, b.wrapping_add(1), c],
             len: image.len() as u32,
             crc: crc32(&image),
@@ -57,9 +93,19 @@ pub fn Update() -> impl IntoView {
             app.install(header, image);
         }
     };
+    let news = move || {
+        beside_page.with(|f| f.as_ref().map(|f| f.0.version)).map(|v| {
+            if v > installed {
+                let take = move |_| ready.set(beside_page.get_untracked());
+                let label = format!("Install version {}", version(v));
+                view! { <button type="button" class="primary" on:click=take>{label}</button> }.into_any()
+            } else {
+                view! { <p class="hint">"This is the newest version."</p> }.into_any()
+            }
+        })
+    };
     let found = move || {
         ready.with(|r| r.as_ref().map(|(h, _)| *h)).map(|h| {
-            let installed = app.session().hello.firmware;
             let age = match h.version.cmp(&installed) {
                 std::cmp::Ordering::Less => ", which is newer",
                 std::cmp::Ordering::Equal => ", which is the same",
@@ -72,7 +118,7 @@ pub fn Update() -> impl IntoView {
                 version(installed)
             );
             view! {
-                <p>{text}</p>
+                <p class="spaced">{text}</p>
                 <Show when=move || app.dirty.get()>
                     <p class="warning">"The keyboard restarts, and changes that are not saved are lost."</p>
                 </Show>
@@ -84,20 +130,36 @@ pub fn Update() -> impl IntoView {
         })
     };
     view! {
-        <h3>"Update the firmware"</h3>
-        <div class="tools">
-            <label class="button">
-                "Choose a file"
-                <input type="file" accept=".heh" on:change=choose />
-            </label>
-            <Show when=move || app.is_demo()>
-                <button type="button" on:click=practise>"Try it with a pretend update"</button>
-            </Show>
-        </div>
-        {found}
-        <p class="hint">
-            "The keyboard checks that a file is complete and made for it, but not who made it. Only use files from a maker you trust."
-        </p>
+        <p>{format!("Version {} is installed.", version(installed))}</p>
+        <Show when=move || app.has(Features::UPDATE)>
+            <div class="tools">
+                {news}
+                <Choose label="Choose a file" board=board set=Callback::new(move |f| ready.set(Some(f))) />
+                <Show when=move || app.is_demo()>
+                    <button type="button" on:click=practise>"Try it with a pretend update"</button>
+                </Show>
+            </div>
+            {found}
+            <ul class="plain">
+                <li>"Your settings and the calibration stay."</li>
+                <li>"The keyboard checks the file, restarts and installs it. That takes up to a minute."</li>
+                <li>"The keyboard cannot tell who made a file. Only use files from a maker you trust."</li>
+            </ul>
+        </Show>
+        <Show when=move || app.has(Features::BOOTLOADER) && !app.is_demo()>
+            <button
+                type="button"
+                on:click=move |_| {
+                    app.send(move |c| async move {
+                        c.bootloader().await?;
+                        app.say("The keyboard is now waiting for new firmware");
+                        Ok(())
+                    })
+                }
+            >
+                "Start firmware update mode"
+            </button>
+        </Show>
     }
 }
 
