@@ -382,22 +382,24 @@ th { text-align: left; font-weight: 550; }
 .tap-hold > select { min-width: 9rem; }
 
 /* Layouts as drawn caps. */
-.layout-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 27rem), 1fr)); gap: 2rem 3rem; }
-.layout-group h2 { font-size: 1.02rem; margin: 0 0 0.7rem !important; }
-.layout-group > div { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.layout-groups { display: flex; flex-wrap: wrap; gap: 1.2rem 1.4rem; }
+.layout-group { display: flex; flex-direction: column; max-width: 100%; }
+.layout-group h2 { font-size: 0.94rem; margin: 0 0 0.4rem !important; }
+.layout-group > div { flex: 1; display: flex; }
 .choice {
-  flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 0.6rem; padding: 0.8rem 0.9rem 0.55rem;
-  border-color: var(--line); font-size: 0.94rem; color: var(--soft); max-width: 100%;
+  flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 0.35rem; min-width: 0; padding: 0.55rem 0.7rem 0.35rem;
+  border-color: var(--line); border-radius: 0; font-size: 0.88rem; line-height: 1.4; color: var(--soft);
 }
-.choice[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink); font-weight: 550; }
+.choice:first-child { border-radius: 9px 0 0 9px; }
+.choice:last-child { border-radius: 0 9px 9px 0; }
+.choice + .choice { margin-left: -1px; }
+.choice[aria-checked="true"] { z-index: 1; position: relative; border-color: var(--accent); background: var(--tint); color: var(--accent); font-weight: 550; }
 .caps { display: block; max-width: 100%; overflow: visible; }
-.caps path { fill: var(--wash); stroke: var(--edge); stroke-width: 0.7; stroke-linejoin: round; }
-.caps text { font-size: 4.2px; font-weight: 550; fill: var(--soft); }
-.caps rect { fill: none; stroke: var(--line); stroke-width: 0.7; }
-.caps .blank path { fill: none; stroke-dasharray: 1.6 1.4; }
-.choice[aria-checked="true"] path { fill: var(--tint); stroke: var(--accent); }
+.caps path { fill: var(--wash); stroke: color-mix(in srgb, var(--soft) 65%, transparent); stroke-width: 1; stroke-linejoin: round; }
+.caps rect { fill: none; stroke: color-mix(in srgb, var(--soft) 35%, transparent); stroke-width: 1; }
+.caps .blank path { fill: none; stroke-dasharray: 2.4 2; }
+.choice[aria-checked="true"] path { fill: var(--raised); stroke: var(--accent); }
 .choice[aria-checked="true"] .blank path { fill: none; }
-.choice[aria-checked="true"] text { fill: var(--accent); }
 
 /* Controller. */
 .controller { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 1.6rem 4rem; align-items: start; }

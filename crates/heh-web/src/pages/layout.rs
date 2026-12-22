@@ -1,7 +1,4 @@
-use crate::{
-    state::use_app,
-    ui::{keyboard::layer_legend, Keyboard},
-};
+use crate::{state::use_app, ui::Keyboard};
 use heh_protocol::{keycode::Keycode, AdvancedKind, KeyShape};
 use leptos::prelude::*;
 
@@ -122,21 +119,10 @@ fn Caps(shapes: Vec<KeyShape>, group: u8, choice: u8) -> impl IntoView {
             format!("M{x} {y}h{w}v{h}h-{w}z")
         };
         let step = (s.flags & KeyShape::STEPPED != 0).then(|| view! { <path d=format!("M{} {y}v{h}", x + 19.4) /> });
-        let text = move || {
-            let text = layer_legend(app, s.key);
-            // A name that would run over the edge says less than none.
-            let fits = text.chars().count() as f32 * 2.15 <= w - 3.0;
-            if fits && !blank {
-                text
-            } else {
-                String::new()
-            }
-        };
         view! {
             <g class:blank=blank>
                 <path d=path />
                 {step}
-                <text x=x + 3.0 y=y + 6.0>{text}</text>
             </g>
         }
     };
@@ -146,7 +132,7 @@ fn Caps(shapes: Vec<KeyShape>, group: u8, choice: u8) -> impl IntoView {
             class="caps"
             aria-hidden="true"
             viewBox=format!("{} {} {} {}", left as f32 - notch as f32, top, width, height)
-            style=format!("width:{:.2}em", width as f32 / 7.0)
+            style=format!("width:{:.2}em", width as f32 / 12.0)
         >
             {around}
             {here.into_iter().map(|s| cap(s, false)).collect_view()}
