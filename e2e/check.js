@@ -553,6 +553,8 @@ const tests = {
     await p.waitForSelector('.key >> text="RT"');
 
     // The keyboard restarts when it becomes a controller, and the page waits for it.
+    // The message of the first save may still be there.
+    await p.waitForSelector('text="Saved to the keyboard"', { state: 'detached' });
     await p.click('text="Save to keyboard"');
     await p.waitForSelector('text="Saved to the keyboard"');
     await p.evaluate(() => window.unplug());

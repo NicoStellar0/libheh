@@ -314,29 +314,39 @@ fn limited(a: &AdvancedKey) -> Vec<u8> {
 type Kind = (Features, &'static str, &'static str, fn(u8, u8) -> AdvancedKind);
 
 const KINDS: [Kind; 6] = [
-    (Features::SOCD, "Opposing keys", "Two keys that never count together. Also known as Snap Tap or SOCD.", |_, d| {
-        AdvancedKind::Socd { partner: d, mode: SocdMode::LastInput, both_um: 0 }
-    }),
-    (Features::GROUPS, "Key group", "The same for two to six keys, or at most two of them at a time.", group::new),
+    (
+        Features::SOCD,
+        "Opposing keys",
+        "Two keys that never count together. Also known as Snap Tap, SOCD, or RS when the deeper one wins.",
+        |_, d| AdvancedKind::Socd { partner: d, mode: SocdMode::LastInput, both_um: 0 },
+    ),
+    (
+        Features::GROUPS,
+        "Key group",
+        "The same for two to six keys, or at most two of them at a time. Also known as MKP and ISA.",
+        group::new,
+    ),
     (
         Features::DKS,
         "Dynamic keystroke",
-        "Up to four keys at four points of one stroke, on the way down and up.",
+        "Up to four keys at four points of one stroke, on the way down and up. Also known as DKS.",
         |_, _| AdvancedKind::Dks { codes: [A, 0, 0, 0], actions: [0b10, 0, 0, 0], bottom_um: 3000 },
     ),
-    (Features::MOD_TAP, "Tap or hold", "One key for a tap, another while it is held.", |_, _| AdvancedKind::ModTap {
-        tap: A,
-        hold: SHIFT,
-        term_ms: 200,
-        hold_on_other: true,
+    (
+        Features::MOD_TAP,
+        "Tap or hold",
+        "One key for a tap, another while it is held. Also known as mod-tap or MT.",
+        |_, _| AdvancedKind::ModTap { tap: A, hold: SHIFT, term_ms: 200, hold_on_other: true },
+    ),
+    (Features::TOGGLE, "Toggle", "A tap keeps the key down until the next tap. Also known as TGL.", |_, _| {
+        AdvancedKind::Toggle { code: SHIFT, term_ms: 200 }
     }),
-    (Features::TOGGLE, "Toggle", "A tap keeps the key down until the next tap.", |_, _| AdvancedKind::Toggle {
-        code: SHIFT,
-        term_ms: 200,
-    }),
-    (Features::ON_RELEASE, "Key on release", "Letting go presses another key for a moment.", |_, _| {
-        AdvancedKind::OnRelease { code: D, hold_ms: 40 }
-    }),
+    (
+        Features::ON_RELEASE,
+        "Key on release",
+        "Letting go presses another key for a moment. Also known as END.",
+        |_, _| AdvancedKind::OnRelease { code: D, hold_ms: 40 },
+    ),
 ];
 
 #[component]
