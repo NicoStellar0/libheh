@@ -2,21 +2,25 @@
 //! runs on any MCU. The browser demo runs this same code.
 //!
 //! ```text
-//! sample -> Filter -> normalise(calibration) -> Curve -> dead zones -> trigger -> Socd -> Group -> Output
+//! sample -> Filter -> normalise(calibration) -> Curve -> dead zones -> trigger -> Socd -> Group -> Output, Mouse, Pad
 //! ```
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod controller;
 mod curve;
 mod filter;
 mod group;
+mod mouse;
 mod output;
 mod socd;
 mod trigger;
 
+pub use controller::{Pad, PAD_REPORT};
 pub use curve::{resolution_um, travel_um, Magnet};
 pub use filter::Filter;
 pub use group::Group;
+pub use mouse::{Mouse, MouseReport, MOUSE_REPORT};
 pub use output::{Bindings, Event, Output, STEP_MS, TAP_MS, TERM_MS};
 pub use socd::Socd;
 pub use trigger::Trigger;

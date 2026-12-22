@@ -24,6 +24,6 @@ embassy-sync = "0.9"
 embassy-time = { version = "0.5", features = ["tick-hz-8_000"] }
 embassy-time-driver = "0.2"
 embassy-time-queue-utils = "0.3"
-embassy-usb = { version = "0.7", default-features = false, features = ["device", "high-speed"] }
+embassy-usb = { version = "0.7", default-features = false, features = ["device", "high-speed", "max-interface-count-5", "max-handler-count-5"] }
 embassy-usb-driver = "0.3"
 embassy-usb-synopsys-otg = { version = "0.5", features = ["embassy-time"] }

@@ -1,12 +1,16 @@
-use super::group::{self, GroupEditor};
+use super::{
+    group::{self, GroupEditor},
+    timeline::{scene_in, Timeline},
+};
 use crate::{
     keys,
     state::{use_app, App},
     ui::{
         keyboard::{key_text, layer_legend},
-        CodeSelect, Keyboard, Range, Toggle,
+        CodeSelect, Keyboard, Range, Segmented, Toggle,
     },
 };
+use heh_protocol::keycode::{Keycode, LayerOp};
 use heh_protocol::*;
 use leptos::prelude::*;
 
@@ -57,13 +61,32 @@ fn describe(app: App, a: &AdvancedKey) -> (String, &'static str) {
     }
 }
 
-/// A ready-made set: what it needs, its name, what it does, and its entries as
-/// HID usage of the key (and of a partner) with the behaviour.
+#[derive(Clone, Copy, PartialEq)]
+enum For {
+    Games,
+    Typing,
+}
+
+/// One entry of a preset. The behaviour is made from the partner's position
+/// and from what the key has done so far.
+struct Entry {
+    /// Usages to look for, best first. 0 stands for a layer key.
+    on: &'static [u16],
+    partner: u16,
+    kind: fn(u8, u16) -> AdvancedKind,
+}
+
+const fn entry(on: &'static [u16], partner: u16, kind: fn(u8, u16) -> AdvancedKind) -> Entry {
+    Entry { on, partner, kind }
+}
+
+/// A ready-made set: what it needs, its name, and what it does.
 struct Preset {
     needs: Features,
+    group: For,
     name: &'static str,
     help: &'static str,
-    entries: &'static [(u16, u16, fn(u8) -> AdvancedKind)],
+    entries: &'static [Entry],
 }
 
 const W: u16 = 0x1A;
@@ -72,75 +95,249 @@ const S: u16 = 0x16;
 const D: u16 = 0x07;
 const CTRL: u16 = 0xE0;
 const SHIFT: u16 = 0xE1;
+const ALT: u16 = 0xE2;
+const TAB: u16 = 0x2B;
 const CAPS: u16 = 0x39;
 const ESC: u16 = 0x29;
+const LAYER_KEY: u16 = 0;
 
-fn strafe(partner: u8) -> AdvancedKind {
+fn strafe(partner: u8, _: u16) -> AdvancedKind {
     AdvancedKind::Socd { partner, mode: SocdMode::LastInput, both_um: 0 }
 }
-fn stop_with<const CODE: u16>(_: u8) -> AdvancedKind {
+fn deeper(partner: u8, _: u16) -> AdvancedKind {
+    AdvancedKind::Socd { partner, mode: SocdMode::Deeper, both_um: 0 }
+}
+fn both_at_the_bottom(partner: u8, _: u16) -> AdvancedKind {
+    AdvancedKind::Socd { partner, mode: SocdMode::Deeper, both_um: 3500 }
+}
+fn stop_with<const CODE: u16>(_: u8, _: u16) -> AdvancedKind {
     AdvancedKind::OnRelease { code: CODE, hold_ms: 40 }
+}
+/// Holds its own key and taps the other one when it is let go.
+fn stop_at_the_top<const CODE: u16>(_: u8, own: u16) -> AdvancedKind {
+    AdvancedKind::Dks { codes: [own, CODE, 0, 0], actions: [2, 1 << 6, 0, 0], bottom_um: 3000 }
+}
+/// Taps something new, holds what the key did before.
+fn tap<const CODE: u16>(_: u8, own: u16) -> AdvancedKind {
+    AdvancedKind::ModTap { tap: CODE, hold: own, term_ms: 180, hold_on_other: true }
+}
+/// The other way round.
+fn hold<const CODE: u16>(_: u8, own: u16) -> AdvancedKind {
+    AdvancedKind::ModTap { tap: own, hold: CODE, term_ms: 250, hold_on_other: false }
 }
 
 const PRESETS: &[Preset] = &[
     Preset {
         needs: Features::SOCD,
+        group: For::Games,
         name: "Quick strafing",
-        help: "A and D, W and S: the last press wins.",
-        entries: &[(A, D, strafe), (W, S, strafe)],
+        help: "A and D, W and S: the last press wins, and the first one comes back when it is let go.",
+        entries: &[entry(&[A], D, strafe), entry(&[W], S, strafe)],
+    },
+    Preset {
+        needs: Features::SOCD,
+        group: For::Games,
+        name: "Depth priority",
+        help: "Of A and D the deeper one counts, so shifting your weight changes direction.",
+        entries: &[entry(&[A], D, deeper)],
     },
     Preset {
         needs: Features::ON_RELEASE,
+        group: For::Games,
         name: "Stop on release",
-        help: "Letting go of W, A, S or D briefly presses the opposite key.",
-        entries: &[(A, A, stop_with::<D>), (D, D, stop_with::<A>), (W, W, stop_with::<S>), (S, S, stop_with::<W>)],
+        help: "Letting go of W, A, S or D briefly presses the opposite key. Follows rapid trigger.",
+        entries: &[
+            entry(&[A], A, stop_with::<D>),
+            entry(&[D], D, stop_with::<A>),
+            entry(&[W], W, stop_with::<S>),
+            entry(&[S], S, stop_with::<W>),
+        ],
     },
     Preset {
         needs: Features::DKS,
+        group: For::Games,
+        name: "Stop by keystroke",
+        help: "The same for A and D as a dynamic keystroke, whose four stages you can change.",
+        entries: &[entry(&[A], A, stop_at_the_top::<D>), entry(&[D], D, stop_at_the_top::<A>)],
+    },
+    Preset {
+        needs: Features::GROUPS,
+        group: For::Games,
+        name: "Crouch between strafes",
+        help: "Hold left Ctrl while strafing with A and D. Whenever one of them is let go, you crouch until the next.",
+        entries: &[entry(&[CTRL], A, |a, _| AdvancedKind::Group {
+            others: [a, NONE, NONE, NONE, NONE],
+            mode: GroupMode::Last,
+            turn_ms: 30,
+        })],
+    },
+    Preset {
+        needs: Features::SOCD,
+        group: For::Games,
+        name: "Sprint and prone",
+        help: "Left Shift and left Alt: the last press wins. Hold Shift to sprint and tap Alt in rhythm, with prone on Alt in the game.",
+        entries: &[entry(&[SHIFT], ALT, strafe)],
+    },
+    Preset {
+        needs: Features::DKS,
+        group: For::Games,
         name: "Walk, then run",
         help: "W walks. Pressed to the bottom it also holds Shift.",
-        entries: &[(W, W, |_| AdvancedKind::Dks {
-            codes: [W, SHIFT, 0, 0],
+        entries: &[entry(&[W], W, |_, own| AdvancedKind::Dks {
+            codes: [own, SHIFT, 0, 0],
             actions: [2, 2 << 2 | 3 << 4, 0, 0],
             bottom_um: 3000,
         })],
     },
     Preset {
         needs: Features::TOGGLE,
+        group: For::Games,
         name: "Stay crouched",
         help: "Tap left Ctrl to crouch and again to stand up. Holding works as usual.",
-        entries: &[(CTRL, CTRL, |_| AdvancedKind::Toggle { code: CTRL, term_ms: 200 })],
+        entries: &[entry(&[CTRL], CTRL, |_, own| AdvancedKind::Toggle { code: own, term_ms: 200 })],
+    },
+    Preset {
+        needs: Features::SOCD,
+        group: For::Games,
+        name: "No accidental Alt+Tab",
+        help: "Alt and Tab count together only when both are at the bottom. Otherwise the deeper one does.",
+        entries: &[entry(&[ALT], TAB, both_at_the_bottom)],
     },
     Preset {
         needs: Features::MOD_TAP,
+        group: For::Typing,
         name: "Useful Caps Lock",
         help: "Tap for Esc, hold for Ctrl.",
-        entries: &[(CAPS, CAPS, |_| AdvancedKind::ModTap { tap: ESC, hold: CTRL, term_ms: 200, hold_on_other: true })],
+        entries: &[entry(&[CAPS], CAPS, |_, _| AdvancedKind::ModTap {
+            tap: ESC,
+            hold: CTRL,
+            term_ms: 200,
+            hold_on_other: true,
+        })],
+    },
+    Preset {
+        needs: Features::MOD_TAP,
+        group: For::Typing,
+        name: "Right Shift as Up",
+        help: "Tap right Shift for the up arrow, hold it for Shift.",
+        entries: &[entry(&[0xE5], 0xE5, tap::<0x52>)],
+    },
+    Preset {
+        needs: Features::MOD_TAP,
+        group: For::Typing,
+        name: "Arrows at the bottom right",
+        help: "Tap right Shift, Alt, Ctrl and the key between them for arrows. Held, they are what they were.",
+        entries: &[
+            entry(&[0xE5], 0xE5, tap::<0x52>),
+            entry(&[0xE6], 0xE6, tap::<0x50>),
+            entry(&[0x65, 0xE7, LAYER_KEY], 0xE5, tap::<0x51>),
+            entry(&[0xE4], 0xE4, tap::<0x4F>),
+        ],
+    },
+    Preset {
+        needs: Features::MOD_TAP,
+        group: For::Typing,
+        name: "Digits as F keys",
+        help: "Tap 1 to = as usual, hold them for F1 to F12.",
+        entries: &[
+            entry(&[0x1E], 0x1E, hold::<0x3A>),
+            entry(&[0x1F], 0x1F, hold::<0x3B>),
+            entry(&[0x20], 0x20, hold::<0x3C>),
+            entry(&[0x21], 0x21, hold::<0x3D>),
+            entry(&[0x22], 0x22, hold::<0x3E>),
+            entry(&[0x23], 0x23, hold::<0x3F>),
+            entry(&[0x24], 0x24, hold::<0x40>),
+            entry(&[0x25], 0x25, hold::<0x41>),
+            entry(&[0x26], 0x26, hold::<0x42>),
+            entry(&[0x27], 0x27, hold::<0x43>),
+            entry(&[0x2D], 0x2D, hold::<0x44>),
+            entry(&[0x2E], 0x2E, hold::<0x45>),
+        ],
     },
 ];
 
 /// Put a preset into the slots. Entries of the same kind of key are replaced,
-/// so that applying it twice changes nothing. `None` if there is no room or a
-/// key is missing.
-fn place(preset: &Preset, base: &[u16], slots: &[AdvancedKey]) -> Option<Vec<(u8, AdvancedKey)>> {
+/// so that applying it twice changes nothing. `exists` tells which positions
+/// have a key. `None` if there is no room or a key is missing.
+fn place(
+    preset: &Preset,
+    base: &[u16],
+    exists: &dyn Fn(u8) -> bool,
+    slots: &[AdvancedKey],
+) -> Option<Vec<(u8, AdvancedKey)>> {
     let mut slots = slots.to_vec();
     let mut changes = Vec::new();
-    for (key, partner, kind) in preset.entries {
-        let find = |usage: u16| base.iter().position(|c| *c == usage).map(|k| k as u8);
-        let (key, kind) = (find(*key)?, kind(find(*partner)?));
-        let socd = |k: &AdvancedKind| matches!(k, AdvancedKind::Socd { .. });
-        // SOCD works on the key itself and can be combined with the others.
-        let same = |a: &AdvancedKey| match a.kind {
-            AdvancedKind::Empty | AdvancedKind::Group { .. } => false,
-            AdvancedKind::Socd { partner, .. } => socd(&kind) && (a.key == key || partner == key),
-            _ => !socd(&kind) && (a.layer, a.key) == (0, key),
+    let find = |usage: u16| {
+        let is = |c: u16| match usage {
+            LAYER_KEY => matches!(Keycode::from(c), Keycode::Layer(LayerOp::Momentary, 1..)),
+            u => c == u,
         };
-        let at = slots.iter().position(same).or_else(|| slots.iter().position(|a| a.kind == AdvancedKind::Empty))?;
-        slots[at] = AdvancedKey { layer: 0, key, kind };
-        changes.push((at as u8, slots[at]));
+        (0u8..).zip(base).find(|(k, c)| is(**c) && exists(*k)).map(|(k, c)| (k, *c))
+    };
+    for e in preset.entries {
+        let (key, own) = e.on.iter().find_map(|u| find(*u))?;
+        let mut kind = (e.kind)(find(e.partner)?.0, own);
+        if let AdvancedKind::Group { others, .. } = &mut kind {
+            // The only group there is has a third key.
+            others[1] = find(D)?.0;
+        }
+        let new = AdvancedKey { layer: 0, key, kind };
+        // SOCD and groups work on the key itself and can be combined with the
+        // others, but a key can only be in one of them.
+        let clashes = |a: &AdvancedKey| match (a.kind.limits_keys(), kind.limits_keys()) {
+            _ if a.kind == AdvancedKind::Empty => false,
+            (true, true) => limited(a).iter().any(|k| limited(&new).contains(k)),
+            (false, false) => (a.layer, a.key) == (0, key),
+            _ => false,
+        };
+        let mut old = (0..slots.len()).filter(|i| clashes(&slots[*i])).collect::<Vec<_>>().into_iter();
+        let at = old.next().or_else(|| slots.iter().position(|a| a.kind == AdvancedKind::Empty))?;
+        for (i, a) in [(at, new)].into_iter().chain(old.map(|i| (i, AdvancedKey::default()))) {
+            slots[i] = a;
+            changes.push((i as u8, a));
+        }
     }
     Some(changes)
 }
+
+/// Keys that this SOCD pair or group concerns.
+fn limited(a: &AdvancedKey) -> Vec<u8> {
+    match a.kind {
+        AdvancedKind::Socd { partner, .. } => vec![a.key, partner],
+        AdvancedKind::Group { .. } => group::members(a),
+        _ => Vec::new(),
+    }
+}
+
+/// What can be added: what it needs, its name, what it is good for, and the
+/// first settings from the positions of A and D.
+type Kind = (Features, &'static str, &'static str, fn(u8, u8) -> AdvancedKind);
+
+const KINDS: [Kind; 6] = [
+    (Features::SOCD, "Opposing keys", "Two keys that never count together. Also known as Snap Tap or SOCD.", |_, d| {
+        AdvancedKind::Socd { partner: d, mode: SocdMode::LastInput, both_um: 0 }
+    }),
+    (Features::GROUPS, "Key group", "The same for two to six keys, or at most two of them at a time.", group::new),
+    (
+        Features::DKS,
+        "Dynamic keystroke",
+        "Up to four keys at four points of one stroke, on the way down and up.",
+        |_, _| AdvancedKind::Dks { codes: [A, 0, 0, 0], actions: [0b10, 0, 0, 0], bottom_um: 3000 },
+    ),
+    (Features::MOD_TAP, "Tap or hold", "One key for a tap, another while it is held.", |_, _| AdvancedKind::ModTap {
+        tap: A,
+        hold: SHIFT,
+        term_ms: 200,
+        hold_on_other: true,
+    }),
+    (Features::TOGGLE, "Toggle", "A tap keeps the key down until the next tap.", |_, _| AdvancedKind::Toggle {
+        code: SHIFT,
+        term_ms: 200,
+    }),
+    (Features::ON_RELEASE, "Key on release", "Letting go presses another key for a moment.", |_, _| {
+        AdvancedKind::OnRelease { code: D, hold_ms: 40 }
+    }),
+];
 
 #[component]
 pub fn Behaviour() -> impl IntoView {
@@ -168,26 +365,93 @@ pub fn Behaviour() -> impl IntoView {
         open.set(Some(slot as u8));
         partner.set(false);
     };
+    // Whether a position has a key in the layout that is set.
+    let changes = move |preset: &Preset| {
+        let (session, layout) = (app.session(), app.layout.get());
+        let exists = |k: u8| session.board.visible(&layout).any(|s| s.key == k);
+        app.profile.with(|p| place(preset, p.keymap.first()?, &exists, &p.advanced))
+    };
+    let looked_at = RwSignal::new(None::<usize>);
+    // The preview may be out of sight above the button that opens it.
+    Effect::new(move |_| {
+        if looked_at.get().is_some() {
+            request_animation_frame(|| {
+                if let Some(e) = document().get_element_by_id("preview") {
+                    let options = web_sys::ScrollIntoViewOptions::new();
+                    options.set_block(web_sys::ScrollLogicalPosition::Nearest);
+                    e.scroll_into_view_with_scroll_into_view_options(&options);
+                }
+            });
+        }
+    });
     let apply = move |preset: &'static Preset| {
-        let changes = app.profile.with_untracked(|p| place(preset, p.keymap.first()?, &p.advanced));
-        let Some(changes) = changes else {
+        let Some(changes) = untrack(|| changes(preset)) else {
             return app.fail("This needs keys or free slots that are not there.");
         };
-        open.set(None);
         for (slot, a) in changes {
             app.set_advanced(slot, a);
         }
+        looked_at.set(None);
         app.say(format!("{} is set up", preset.name));
     };
+    let filter = RwSignal::new(0u8);
     let presets = move || {
         PRESETS
             .iter()
-            .filter(|p| app.has(p.needs))
-            .map(|p| {
+            .enumerate()
+            .filter(|(_, p)| app.has(p.needs))
+            .filter(|(_, p)| match filter.get() {
+                0 => true,
+                1 => p.group == For::Games,
+                _ => p.group == For::Typing,
+            })
+            .map(|(i, p)| {
                 view! {
-                    <button type="button" class="entry" on:click=move |_| apply(p)>
+                    <button
+                        type="button"
+                        class="entry"
+                        aria-pressed=move || (looked_at.get() == Some(i)).to_string()
+                        on:click=move |_| looked_at.update(|l| *l = (*l != Some(i)).then_some(i))
+                    >
                         <b>{p.name}</b>
                         <span>{p.help}</span>
+                    </button>
+                }
+            })
+            .collect_view()
+    };
+    let preview = move || {
+        let preset = &PRESETS[looked_at.get()?];
+        let first = Signal::derive(move || {
+            let (_, a) = *changes(preset)?.first()?;
+            scene_in(app, &a)
+        });
+        Some(view! {
+            <div class="preview" id="preview">
+                <h2>{preset.name}</h2>
+                <p>{preset.help}</p>
+                <Timeline scene=first />
+                <Show
+                    when=move || first.get().is_some()
+                    fallback=|| view! { <p class="warning">"Your keyboard has no key for this on the first layer, or all slots are in use."</p> }
+                >
+                    <div class="tools">
+                        <button type="button" class="primary" on:click=move |_| apply(preset)>"Set it up"</button>
+                        <button type="button" class="quiet" on:click=move |_| looked_at.set(None)>"Close"</button>
+                    </div>
+                </Show>
+            </div>
+        })
+    };
+    let kinds = move || {
+        KINDS
+            .iter()
+            .filter(|k| app.has(k.0))
+            .map(|&(_, name, help, kind)| {
+                view! {
+                    <button type="button" class="entry" on:click=move |_| add(kind)>
+                        <b>{name}</b>
+                        <span>{help}</span>
                     </button>
                 }
             })
@@ -263,46 +527,13 @@ pub fn Behaviour() -> impl IntoView {
         <Keyboard mark=mark note=note legend=key_text(move |k| layer_legend(app, k)) on_key=click />
         <section class="panel split">
             <div class="list">
+                <h2>"In use"</h2>
                 {list}
                 <Show when=none>
-                    <p class="hint">"Nothing here yet. Add a behaviour, then choose its keys on the board."</p>
+                    <p class="hint">"Nothing yet. Add one below, or start from a ready-made one."</p>
                 </Show>
-                <div class="add">
-                    <Show when=move || app.has(Features::SOCD)>
-                        <button type="button" on:click=move |_| add(|_, d| AdvancedKind::Socd { partner: d, mode: SocdMode::LastInput, both_um: 0 })>
-                            "Add opposing keys (Snap Tap, SOCD)"
-                        </button>
-                    </Show>
-                    <Show when=move || app.has(Features::GROUPS)>
-                        <button type="button" on:click=move |_| add(group::new)>"Add key group"</button>
-                    </Show>
-                    <Show when=move || app.has(Features::DKS)>
-                        <button
-                            type="button"
-                            on:click=move |_| add(|_, _| AdvancedKind::Dks { codes: [0x04, 0, 0, 0], actions: [0b10, 0, 0, 0], bottom_um: 3000 })
-                        >
-                            "Add dynamic keystroke"
-                        </button>
-                    </Show>
-                    <Show when=move || app.has(Features::MOD_TAP)>
-                        <button
-                            type="button"
-                            on:click=move |_| add(|_, _| AdvancedKind::ModTap { tap: 0x04, hold: 0xE1, term_ms: 200, hold_on_other: true })
-                        >
-                            "Add tap or hold"
-                        </button>
-                    </Show>
-                    <Show when=move || app.has(Features::TOGGLE)>
-                        <button type="button" on:click=move |_| add(|_, _| AdvancedKind::Toggle { code: 0xE1, term_ms: 200 })>
-                            "Add toggle"
-                        </button>
-                    </Show>
-                    <Show when=move || app.has(Features::ON_RELEASE)>
-                        <button type="button" on:click=move |_| add(|_, _| AdvancedKind::OnRelease { code: D, hold_ms: 40 })>
-                            "Add key on release"
-                        </button>
-                    </Show>
-                </div>
+                <h2>"Add"</h2>
+                {kinds}
             </div>
             <div>
                 {move || {
@@ -320,6 +551,7 @@ pub fn Behaviour() -> impl IntoView {
                                     AdvancedKind::Toggle { .. } => view! { <ToggleEditor open /> }.into_any(),
                                     AdvancedKind::OnRelease { .. } => view! { <ReleaseEditor open /> }.into_any(),
                                 }}
+                                <Timeline scene=Signal::derive(move || entry().and_then(|a| scene_in(app, &a))) />
                                 <button
                                     type="button"
                                     class="quiet"
@@ -334,7 +566,16 @@ pub fn Behaviour() -> impl IntoView {
                         })
                 }}
                 <Show when=move || editor.get().is_none()>
-                    <h2>"Ready-made"</h2>
+                    <div class="tools">
+                        <h2>"Ready-made"</h2>
+                        <Segmented
+                            label="Show"
+                            options=Signal::stored(vec![(0, "All".into()), (1, "Games".into()), (2, "Typing".into())])
+                            value=filter
+                            set=Callback::new(move |f| filter.set(f))
+                        />
+                    </div>
+                    {preview}
                     <div class="presets">{presets}</div>
                     <p class="hint">{RULES}</p>
                 </Show>
@@ -632,20 +873,49 @@ mod tests {
 
     #[test]
     fn presets_fit_together_and_apply_once() {
-        let base = [W, A, S, D, CTRL, CAPS, SHIFT];
-        let mut slots = vec![AdvancedKey::default(); 10];
+        let mut base = vec![W, A, S, D, CTRL, CAPS, SHIFT, ALT, TAB, 0xE5, 0xE6, 0x0301, 0xE4, 0x2D, 0x2E];
+        base.extend(0x1E..=0x27);
+        let all = |_: u8| true;
+        let mut slots = vec![AdvancedKey::default(); 32];
         let mut used = Vec::new();
         for _ in 0..2 {
             for p in PRESETS {
-                for (slot, a) in place(p, &base, &slots).unwrap() {
+                for (slot, a) in place(p, &base, &all, &slots).expect(p.name) {
                     slots[slot as usize] = a;
                 }
             }
-            used.push(slots.iter().filter(|a| a.kind != AdvancedKind::Empty).count());
+            let mut now: Vec<_> = slots.iter().map(|a| format!("{a:?}")).collect();
+            now.sort();
+            used.push(now);
         }
-        // Walk, then run takes over W from Stop on release.
-        assert_eq!(used, [8, 8]);
-        assert!(place(&PRESETS[0], &[W, A, S], &slots).is_none(), "D is missing");
-        assert!(place(&PRESETS[1], &base, &slots[..1]).is_none(), "no room");
+        assert_eq!(used[0], used[1]);
+        let count = |f: fn(&AdvancedKind) -> bool| slots.iter().filter(|a| f(&a.kind)).count();
+        // Of those for the same key, the later one is left.
+        assert_eq!(count(|k| matches!(k, AdvancedKind::ModTap { .. })), 1 + 4 + 12);
+        assert_eq!(count(|k| matches!(k, AdvancedKind::Toggle { .. })), 1);
+        let mut keys: Vec<_> = slots.iter().flat_map(limited).collect();
+        let n = keys.len();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), n, "a key is in two of them");
+
+        assert!(place(&PRESETS[0], &[W, A, S], &all, &slots).is_none(), "D is missing");
+        assert!(place(&PRESETS[0], &base, &|k| k != 3, &slots).is_none(), "D is not mounted");
+        assert!(place(&PRESETS[2], &base, &all, &slots[..1]).is_none(), "no room");
+    }
+
+    #[test]
+    fn every_preset_can_be_shown() {
+        use super::super::timeline::{play, scene};
+        let base = [W, A, S, D, CTRL, CAPS, SHIFT, ALT, TAB, 0xE5, 0xE6, 0x65, 0xE4, 0x2D, 0x2E, 0x1E]
+            .into_iter()
+            .chain(0x1F..=0x27)
+            .collect::<Vec<u16>>();
+        let actuation = vec![Actuation::default(); base.len()];
+        for p in PRESETS {
+            let changes = place(p, &base, &|_| true, &[AdvancedKey::default(); 32]).unwrap();
+            let played = play(&scene(&changes[0].1, &base, &actuation).unwrap()).unwrap();
+            assert!(!played.sent.is_empty(), "{}", p.name);
+        }
     }
 }

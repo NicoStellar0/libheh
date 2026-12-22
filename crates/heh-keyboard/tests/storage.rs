@@ -53,14 +53,18 @@ fn edit(k: &Shared, n: u8) {
         (Blob::Paint, 0),
         (Blob::Paint, 1),
         (Blob::Names, 0),
+        (Blob::Pad, 1),
+        (Blob::Indicators, 0),
     ] {
-        k.write_blob(blob, index, 40, &[2, 0, n, 0]).unwrap();
+        let record: &[u8] = if blob == Blob::Indicators { &[1, 9, n, 9, n, 255, 255, 255] } else { &[2, 0, n, 0] };
+        k.write_blob(blob, index, 40, record).unwrap();
     }
     let slot = AdvancedKey { layer: 1, key: 96, kind: AdvancedKind::Toggle { code: n as u16, term_ms: 200 } };
     let mut record = [0; AdvancedKey::SIZE];
     slot.write(&mut Writer::new(&mut record));
     k.write_blob(Blob::Advanced, 1, 31 * record.len(), &record).unwrap();
     k.write_blob(Blob::Calibration, 0, 0, &[n, 100, 0, 200, 60, 0, 1, 3]).unwrap();
+    k.write_blob(Blob::PadOptions, 2, 0, &[1, 2, 3, 0, n, 0, 100, 9, 150, 9, 255, 9]).unwrap();
     let code = heh_fx::compile(&format!("hsv({n} / 256, 1, 1)")).unwrap();
     k.write_blob(Blob::Fx, 3, 0, &code).unwrap();
     k.commit_fx(3, code.len() as u16, crc16(&code)).unwrap();

@@ -16,6 +16,8 @@ of the chip. See [the first board](#the-first-board).
 - Reports over high-speed USB, up to 8000 times per second. In the emulator a key
   press reaches the computer after at most two scans, 250 µs, not counting the time
   that the sensor and the USB cable take.
+- Is a mouse and, once a profile uses it, an Xbox 360 controller as well. Windows and
+  Linux have a driver for that, macOS does not. Real hardware has not confirmed it yet.
 - Works in a BIOS, wakes the computer up, and turns the lights off while it sleeps.
 - Draws 60 light pictures per second for the 97 LEDs below the keys and the 20 of the
   underglow, and never more than about 600 mA. It dims them from 70 °C on and

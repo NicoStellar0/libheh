@@ -21,7 +21,9 @@ pub enum Page {
     Actuation,
     Behaviour,
     Macros,
+    Controller,
     Lighting,
+    Indicators,
     Calibration,
     Test,
     Layout,
@@ -63,6 +65,8 @@ impl Session {
             Page::Lighting => !self.zones().is_empty(),
             Page::Layout => !self.board.groups.is_empty(),
             Page::Macros => self.caps.macros > 0 && self.has(Features::MACROS),
+            Page::Controller => self.has(Features::CONTROLLER),
+            Page::Indicators => self.has(Features::INDICATORS) && self.caps.per_key_leds > 0,
             Page::Behaviour => self.caps.advanced_slots > 0 && BEHAVIOURS.iter().any(|f| self.has(*f)),
             _ => true,
         }
@@ -108,6 +112,10 @@ pub struct App {
     pub painting: RwSignal<Option<Zone>>,
     /// Profile names, empty without `Features::NAMES`.
     pub names: RwSignal<Vec<Name>>,
+    /// One per [`IndicatorKind`], empty without `Features::INDICATORS`.
+    pub indicators: RwSignal<Vec<Indicator>>,
+    /// When settings were last saved, and the page that was open.
+    saved: StoredValue<Option<(f64, Page)>>,
     /// Settings that came with a link and wait to be loaded.
     pub shared: RwSignal<String>,
     /// Share of a firmware image that has been sent.
@@ -154,6 +162,8 @@ impl App {
             paint: RwSignal::new(Default::default()),
             painting: RwSignal::new(None),
             names: RwSignal::new(Vec::new()),
+            indicators: RwSignal::new(Vec::new()),
+            saved: StoredValue::new(None),
             shared: RwSignal::new(String::new()),
             updating: RwSignal::new(None),
             game_frame: RwSignal::new(None),
@@ -243,7 +253,14 @@ impl App {
         self.client.set_value(None);
         match Usb::open(device).await {
             Ok(usb) => {
-                let page = if self.shared.with_untracked(|s| s.is_empty()) { Page::Keys } else { Page::Settings };
+                // After a restart that this page has caused, go on where we were.
+                let before = self.saved.get_value().filter(|(at, _)| now() - at < 20_000.0).map(|(_, page)| page);
+                self.saved.set_value(None);
+                let page = if self.shared.with_untracked(|s| s.is_empty()) {
+                    before.unwrap_or(Page::Keys)
+                } else {
+                    Page::Settings
+                };
                 self.attach(Link::Usb(usb), None, LinkState::Usb, page).await
             }
             Err(e) => {
@@ -298,6 +315,7 @@ impl App {
             }
         }
         let names = if caps.features.has(Features::NAMES) { c.names(&caps).await? } else { Vec::new() };
+        let indicators = if caps.features.has(Features::INDICATORS) { c.indicators().await? } else { Vec::new() };
         let mut fx = Vec::new();
         for slot in 0..caps.fx_slots {
             fx.push(c.fx(slot, caps.fx_max_len as usize).await?);
@@ -317,6 +335,7 @@ impl App {
         self.fx.set(fx);
         self.paint.set(paint);
         self.names.set(names);
+        self.indicators.set(indicators);
         self.calibration.set(calibration);
         self.curves.set(curves);
         self.layout.set(layout);
@@ -334,6 +353,17 @@ impl App {
         self.client.set_value(None);
         self.link.set(LinkState::Off);
         self.start_demo(Page::Landing);
+    }
+
+    /// The keyboard is gone. Right after saving it has only restarted, because
+    /// it now is, or no longer is, a controller as well.
+    fn lost(&self, why: &str) {
+        if self.saved.get_value().is_some_and(|(at, _)| now() - at < 3000.0) {
+            self.say("Saved. The keyboard restarts, so that the computer notices the controller.");
+        } else {
+            self.fail(why);
+        }
+        self.disconnect();
     }
 
     /// Live key data for as long as this connection lasts.
@@ -384,8 +414,7 @@ impl App {
                         failures += 1;
                         let gone = matches!(e, Error::Disconnected(_)) || failures > 3;
                         if gone && app.generation.get_value() == generation {
-                            app.fail(e.to_string());
-                            app.disconnect();
+                            app.lost(&e.to_string());
                             return;
                         }
                     }
@@ -476,6 +505,7 @@ impl App {
         let app = *self;
         self.send(move |c| async move {
             c.save().await?;
+            app.saved.set_value(Some((now(), app.page.get_untracked())));
             app.say("Saved to the keyboard");
             Ok(())
         });
@@ -536,6 +566,36 @@ impl App {
         let p = self.active_profile();
         self.profile.update(|p| p.advanced[slot as usize] = value);
         self.send(move |c| async move { c.set_advanced(p, slot, value).await });
+    }
+
+    pub fn set_pad(&self, key: u8, input: PadInput) {
+        let p = self.active_profile();
+        self.profile.update(|p| {
+            if let Some(i) = p.pad.get_mut(key as usize) {
+                *i = input;
+            }
+        });
+        self.send(move |c| async move { c.set_pad(p, key, input).await });
+    }
+    pub fn pad_options(&self) -> PadOptions {
+        self.profile.with(|p| p.pad_options.unwrap_or_default())
+    }
+    /// Change the options on screen. `send_pad_options` makes it real.
+    pub fn edit_pad_options(&self, edit: impl FnMut(&mut PadOptions)) {
+        self.profile.update(|p| p.pad_options.iter_mut().for_each(edit));
+    }
+    pub fn send_pad_options(&self) {
+        let (p, options) = (self.active_profile(), untrack(|| self.pad_options()));
+        self.send(move |c| async move { c.set_pad_options(p, options).await });
+    }
+
+    pub fn set_indicator(&self, kind: IndicatorKind, value: Indicator) {
+        self.indicators.update(|i| {
+            if let Some(i) = i.get_mut(kind as usize) {
+                *i = value;
+            }
+        });
+        self.send(move |c| async move { c.set_indicator(kind, value).await });
     }
 
     pub fn set_macro(&self, n: u8, mut steps: Vec<MacroStep>) {
@@ -710,8 +770,7 @@ pub fn watch_usb(app: App) {
             Link::Sim(_) => false,
         });
         if ours {
-            app.fail("The keyboard was unplugged. Unsaved changes are gone.");
-            app.disconnect();
+            app.lost("The keyboard was unplugged. Unsaved changes are gone.");
         }
     });
     let plugged = Closure::<dyn FnMut(web_sys::HidConnectionEvent)>::new(move |_| {

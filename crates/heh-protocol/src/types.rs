@@ -131,6 +131,15 @@ Features: u32 {
     NAMES = 17,
     /// New firmware over this protocol, see [`crate::update`].
     UPDATE = 18,
+    /// Keys that act as an Xbox controller, see [`PadInput`].
+    CONTROLLER = 19,
+    /// Keys that light up for Caps Lock and other states, see [`Indicator`].
+    INDICATORS = 20,
+    /// [`crate::keycode::mouse`].
+    MOUSE = 21,
+    /// [`crate::keycode::GRAVE_ESC`], [`crate::keycode::shortcut`] and all of
+    /// [`crate::keycode::media`].
+    MORE_KEYS = 22,
 });
 
 flags!(PollingRates: u8 {
@@ -646,6 +655,157 @@ wire_enum!(Zone { PerKey = 0, Underglow = 1 });
 pub const CUSTOM_EFFECT: u8 = 0xF0;
 /// Effect id that shows [`crate::Blob::Paint`].
 pub const PAINTED: u8 = 0xEF;
+
+wire_enum!(
+/// What a key does on the controller.
+PadInput {
+    None = 0,
+    A = 1,
+    B = 2,
+    X = 3,
+    Y = 4,
+    Up = 5,
+    Down = 6,
+    Left = 7,
+    Right = 8,
+    Start = 9,
+    Back = 10,
+    Home = 11,
+    /// Pressing a stick down.
+    LeftStick = 12,
+    RightStick = 13,
+    LeftBumper = 14,
+    RightBumper = 15,
+    // From here on the depth of the key counts.
+    LeftStickUp = 16,
+    LeftStickDown = 17,
+    LeftStickLeft = 18,
+    LeftStickRight = 19,
+    RightStickUp = 20,
+    RightStickDown = 21,
+    RightStickLeft = 22,
+    RightStickRight = 23,
+    LeftTrigger = 24,
+    RightTrigger = 25,
+});
+
+impl PadInput {
+    pub fn is_analog(self) -> bool {
+        self as u8 >= PadInput::LeftStickUp as u8
+    }
+}
+
+impl Wire for PadInput {
+    const SIZE: usize = 1;
+    fn write(&self, w: &mut Writer) {
+        w.u8(*self as u8);
+    }
+    fn read(r: &mut Reader) -> Option<Self> {
+        Self::from_u8(r.u8()?)
+    }
+}
+
+wire_enum!(
+/// Which keys still type while the controller is on.
+PadTyping {
+    /// Those without a place on the controller.
+    Others = 0,
+    All = 1,
+    Nothing = 2,
+});
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PadOptions {
+    pub on: bool,
+    pub typing: PadTyping,
+    /// Of two opposite directions the deeper one counts, not the difference.
+    pub deeper_wins: bool,
+    /// Diagonals reach into the corners, beyond what a round stick can do.
+    pub square: bool,
+    /// Travel (255 = bottom) to output (255 = full), by travel. Nothing comes
+    /// out before the first point, and full output after the last.
+    pub curve: [[u8; 2]; 4],
+}
+
+impl PadOptions {
+    pub fn is_valid(&self) -> bool {
+        self.curve.windows(2).all(|p| p[0][0] < p[1][0])
+    }
+}
+
+impl Default for PadOptions {
+    fn default() -> Self {
+        Self {
+            on: false,
+            typing: PadTyping::Others,
+            deeper_wins: true,
+            square: false,
+            curve: [[10, 30], [90, 100], [170, 180], [240, 255]],
+        }
+    }
+}
+
+impl Wire for PadOptions {
+    const SIZE: usize = 12;
+    fn write(&self, w: &mut Writer) {
+        w.bool(self.on);
+        w.u8(self.typing as u8);
+        w.u8(self.deeper_wins as u8 | (self.square as u8) << 1);
+        w.u8(0);
+        w.bytes(self.curve.as_flattened());
+    }
+    fn read(r: &mut Reader) -> Option<Self> {
+        let (on, typing, f, _) = (r.bool()?, PadTyping::from_u8(r.u8()?)?, r.u8()?, r.u8()?);
+        let mut curve = [[0; 2]; 4];
+        curve.as_flattened_mut().copy_from_slice(r.bytes(8)?);
+        Some(Self { on, typing, deeper_wins: f & 1 != 0, square: f & 2 != 0, curve })
+    }
+}
+
+wire_enum!(
+/// States that can light up keys. The first five are the LEDs of a HID
+/// keyboard, in the order of their bits.
+IndicatorKind {
+    NumLock = 0,
+    CapsLock = 1,
+    ScrollLock = 2,
+    Compose = 3,
+    Kana = 4,
+    WinLock = 5,
+    Macro = 6,
+    /// Another layer than the first is active. Lights the keys that do
+    /// something else there, and darkens the rest.
+    Layer = 7,
+});
+
+pub const INDICATOR_KEYS: usize = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Indicator {
+    pub on: bool,
+    /// Red, green, blue.
+    pub colour: [u8; 3],
+    /// Unused places are [`NONE`].
+    pub keys: [u8; INDICATOR_KEYS],
+}
+
+impl Default for Indicator {
+    fn default() -> Self {
+        Self { on: false, colour: [255; 3], keys: [NONE; INDICATOR_KEYS] }
+    }
+}
+
+impl Wire for Indicator {
+    const SIZE: usize = 8;
+    fn write(&self, w: &mut Writer) {
+        w.bool(self.on);
+        w.bytes(&self.colour);
+        w.bytes(&self.keys);
+    }
+    fn read(r: &mut Reader) -> Option<Self> {
+        Some(Self { on: r.bool()?, colour: r.bytes(3)?.try_into().ok()?, keys: r.bytes(4)?.try_into().ok()? })
+    }
+}
 
 /// Profile name: UTF-8, padded with zeros.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

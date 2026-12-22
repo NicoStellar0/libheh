@@ -25,10 +25,17 @@ fn tables(p: &Profile) -> Vec<u8> {
     out
 }
 
+/// Comes after the tables, and is missing in links from older versions.
+fn controller(p: &Profile) -> Vec<u8> {
+    let options = p.pad_options.map(|o| pack(&[o]).concat()).unwrap_or_default();
+    [options, pack(&p.pad).concat()].concat()
+}
+
 pub fn encode(board: &str, p: &Profile) -> String {
     let mut raw = PROTOCOL_VERSION.to_le_bytes().to_vec();
     raw.extend(Name::new(board).0);
     raw.extend(tables(p));
+    raw.extend(controller(p));
     raw.extend(crc16(&raw).to_le_bytes());
     URL_SAFE_NO_PAD.encode(compress_to_vec(&raw, 9))
 }
@@ -54,7 +61,9 @@ pub fn decode(text: &str, board: &str, like: &Profile) -> Result<Profile, String
     if from != Name::new(board) {
         return Err(format!("These settings are for {}, not for {board}.", from.as_str()));
     }
-    if r.remaining() != tables(like).len() {
+    let keys = like.actuation.len();
+    let has_pad = r.remaining() == tables(like).len() + PadOptions::SIZE + keys;
+    if r.remaining() != tables(like).len() && !has_pad {
         return Err("These settings are for a different number of keys or layers than this keyboard has.".into());
     }
     fn list<T: Wire>(r: &mut Reader, n: usize) -> Option<Vec<T>> {
@@ -66,7 +75,10 @@ pub fn decode(text: &str, board: &str, like: &Profile) -> Result<Profile, String
             actuation: list(r, like.actuation.len())?,
             advanced: list(r, like.advanced.len())?,
             macros: like.macros.iter().map(|m| list(r, m.len())).collect::<Option<_>>()?,
+            pad_options: if has_pad { Some(PadOptions::read(r)?) } else { None },
+            pad: if has_pad { list(r, keys)? } else { Vec::new() },
         })
+        .map(|p| if like.pad_options.is_some() { p } else { Profile { pad: Vec::new(), pad_options: None, ..p } })
     };
     read().ok_or(BROKEN.into())
 }
@@ -151,7 +163,19 @@ mod tests {
             actuation: vec![Actuation::default(); 3],
             advanced: vec![AdvancedKey { layer: 0, key: 1, kind: AdvancedKind::Toggle { code: 4, term_ms: 9 } }],
             macros: vec![vec![MacroStep::Tap(4), MacroStep::Repeat(3)]],
+            pad: vec![PadInput::A, PadInput::None, PadInput::LeftTrigger],
+            pad_options: Some(PadOptions { on: true, ..Default::default() }),
         }
+    }
+
+    #[test]
+    fn links_with_and_without_a_controller_fit_any_keyboard() {
+        let new = profile();
+        let old = Profile { pad: Vec::new(), pad_options: None, ..new.clone() };
+        for like in [&new, &old] {
+            assert_eq!(decode(&encode("X", &old), "X", like), Ok(old.clone()));
+        }
+        assert_eq!(decode(&encode("X", &new), "X", &old), Ok(old.clone()));
     }
 
     #[test]

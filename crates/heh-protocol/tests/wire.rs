@@ -47,6 +47,9 @@ fn records_round_trip() {
     round(Calibration { rest: 2000, bottom: 900, noise_x10: 150, curve: 1, rest_ok: true, bottom_ok: false });
     round(Analog { raw: 4095, travel_um: 3999, pressed: true });
     round(Lighting::default());
+    round(PadOptions { on: true, typing: PadTyping::All, deeper_wins: false, square: true, ..Default::default() });
+    round(PadInput::RightTrigger);
+    round(Indicator { on: true, colour: [1, 2, 3], keys: [4, 5, NONE, NONE] });
     round(KeyShape { key: 1, led: 1, x: 290, y: 92, w: 112, h: 16, group: 5, choices: 1, flags: 0 });
 }
 
@@ -84,6 +87,7 @@ fn documented_test_vectors() {
     assert_eq!(sizes, [10, 24, 12, 8, 24]);
     let sizes = [MacroStep::SIZE, Calibration::SIZE, Curve::SIZE, Analog::SIZE, Lighting::SIZE, KeyShape::SIZE];
     assert_eq!(sizes, [4, 8, 134, 4, 10, 11]);
+    assert_eq!([PadInput::SIZE, PadOptions::SIZE, Indicator::SIZE], [1, 12, 8]);
 }
 
 #[test]

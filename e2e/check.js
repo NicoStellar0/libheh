@@ -57,7 +57,7 @@ const tests = {
         await nav(p, name);
         if (name === 'Keys') await p.click('#key-16');
         if (name === 'Actuation') await p.click('text="W A S D"');
-        if (name === 'Key behaviour') await p.click('text=Add opposing');
+        if (name === 'Key behaviour') await p.click('text="Opposing keys"');
         await p.waitForTimeout(150);
         await fits(name);
       }
@@ -85,7 +85,7 @@ const tests = {
   async 'keys are remapped, saved and discarded'(open) {
     const p = await open({}, '#demo');
     await p.click('#key-16');
-    await p.click('.codes >> text="F5"');
+    await p.click('.drawn >> text="F5"');
     await p.waitForSelector('#key-16 >> text="F5"');
     assert(await saveShown(p));
     await p.click('text="Discard"');
@@ -121,7 +121,7 @@ const tests = {
   async 'SOCD lets the last key win'(open) {
     const p = await open({}, '#demo');
     await nav(p, 'Key behaviour');
-    await p.click('text=Add opposing');
+    await p.click('text="Opposing keys"');
     await p.waitForTimeout(200);
     const down = (k) => p.waitForSelector(`.key.down:has(.legend:text-is("${k}"))`);
     await p.keyboard.down('KeyA');
@@ -162,9 +162,10 @@ const tests = {
     await nav(p, 'Key behaviour');
     for (const name of ['Stop on release', 'Useful Caps Lock']) {
       await p.click(`.presets >> text="${name}"`);
+      await p.click('text="Set it up"');
       await p.waitForSelector(`text="${name} is set up"`);
     }
-    assert.equal(await p.locator('.list > .entry').count(), 5);
+    assert.equal(await p.locator('.list [aria-pressed]').count(), 5);
     await shot(p, 'presets');
     await nav(p, 'Test');
     const rows = () => p.locator('.presses tbody th').allTextContents();
@@ -188,6 +189,95 @@ const tests = {
     const lines = fs.readFileSync(await file.path(), 'utf8').trim().split('\n');
     assert.equal(lines[0], 'ms,raw,travel_mm,pressed');
     assert(lines.length > 10 && lines.some((l) => l.endsWith(',1')), `${lines.length} lines`);
+  },
+
+  async 'keys are found by what they do, and moved in sets'(open) {
+    const p = await open({}, '#demo');
+    await p.click('#key-16');
+    await p.fill('.find', 'copy');
+    await p.hover('.codes button >> nth=0');
+    await p.waitForSelector('.explain >> text=/Copy/');
+    await p.click('.codes >> text="Ctrl+C"');
+    await p.waitForSelector('#key-16 >> text="Ctrl+C"');
+    await p.fill('.find', 'nothing like this');
+    await p.waitForSelector('text=/No key does that/');
+    await p.click('[role=tab]:text-is("Mouse")');
+    await p.click('.codes >> text="Wheel up"');
+    await p.waitForSelector('#key-16 >> text="Wheel up"');
+    await p.click('text="Discard"');
+    await p.waitForSelector('#key-16 >> text="A"');
+
+    await p.click('text="Dvorak"');
+    await p.waitForSelector('text="Letters are Dvorak"');
+    assert.equal(await p.locator('#key-17 .legend').textContent(), 'O');
+    await p.click('text="QWERTY"');
+    await p.waitForSelector('#key-17 >> text="S"');
+    await p.click('text="Swap Alt and Win"');
+    await p.waitForSelector('#key-22 >> text="L Alt"');
+    await p.click('text="Arrows at the bottom right"');
+    await p.waitForFunction(() => [...document.querySelectorAll('.key .legend')].filter((e) => e.textContent === 'Up').length === 2);
+  },
+
+  async 'the controller follows the depth of a key'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Controller');
+    const level = (name) => p.$eval(`.pad [aria-label="${name}"]`, (e) => +e.style.getPropertyValue('--z'));
+    await p.click('text="Walk with W A S D"');
+    await p.waitForSelector('text="Walk with W A S D is set up"');
+    assert.equal(await level('Left stick up'), 0);
+    await p.keyboard.down('KeyW');
+    await p.waitForFunction(() => +document.querySelector('.pad [aria-label="Left stick up"]').style.getPropertyValue('--z') > 0.95);
+    await p.keyboard.up('KeyW');
+
+    // One more key, by clicking a part and then the board.
+    await p.click('.pad [aria-label="A"]');
+    await p.click('.key:has(.legend:text-is("Space"))');
+    await p.waitForSelector('.key.picked:has(.legend:text-is("Space")) >> text="A"');
+    await p.keyboard.down('Space');
+    await p.waitForFunction(() => +document.querySelector('.pad [aria-label="A"]').style.getPropertyValue('--z') === 1);
+    await p.keyboard.up('Space');
+
+    // Drag the first point of the curve.
+    const line = await p.getAttribute('.curve .line', 'd');
+    await p.locator('.curve').scrollIntoViewIfNeeded();
+    const box = await p.locator('.curve circle').first().boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(box.x + 30, box.y - 40, { steps: 4 });
+    await p.mouse.up();
+    assert.notEqual(await p.getAttribute('.curve .line', 'd'), line);
+    await shot(p, 'controller-used');
+    await p.click('text="Save to keyboard"');
+    await p.waitForSelector('text="Save to keyboard"', { state: 'detached' });
+  },
+
+  async 'indicators show where they shine'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Indicators');
+    await p.click('.indicators >> text="Macro running"');
+    await p.click('.key:has(.legend:text-is("F9"))');
+    await p.waitForSelector('.indicators li:has-text("Macro running") >> text="F9"');
+    const key = await p.locator('.key:has(.legend:text-is("F9"))').getAttribute('id');
+    await p.waitForFunction((id) => !['', 'rgb(0 0 0)'].includes(document.getElementById(id).style.getPropertyValue('--led')), key);
+    for (const k of ['F10', 'F11', 'F12']) await p.click(`.key:has(.legend:text-is("${k}"))`);
+    await p.click('.key:has(.legend:text-is("F8"))');
+    await p.waitForSelector('text=/At most 4 keys/');
+    await p.click('.key:has(.legend:text-is("F9"))');
+    await p.waitForSelector('.indicators li:has-text("Macro running") >> text="F10, F11, F12"');
+    assert(await saveShown(p));
+  },
+
+  async 'a preset shows what the computer will see'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Key behaviour');
+    await p.click('.presets >> text="Quick strafing"');
+    const spans = (i) => p.locator(`.preview .sent dd >> nth=${i} >> i`).count();
+    assert.deepEqual([await spans(0), await spans(1)], [2, 1]);
+    await p.click('.segmented >> text="Typing"');
+    assert.equal(await p.locator('.presets >> text="Quick strafing"').count(), 0);
+    await p.click('.presets >> text="Digits as F keys"');
+    await p.click('text="Set it up"');
+    assert.equal(await p.locator('.list [aria-pressed]').count(), 12);
   },
 
   async 'keys on the keyboard change what the page shows'(open) {
@@ -277,7 +367,7 @@ const tests = {
   async 'a group lets only the last key count'(open) {
     const p = await open({}, '#demo');
     await nav(p, 'Key behaviour');
-    await p.click('text="Add key group"');
+    await p.click('text="Key group"');
     await p.click('.key:has(.legend:text-is("S"))');
     await p.waitForSelector('.key.picked:has(.legend:text-is("S")) >> text="3"');
     await p.waitForSelector('.list >> text="A, D, S"');
@@ -358,7 +448,7 @@ const tests = {
   async 'a profile gets a name and travels as a link'(open) {
     const p = await open({ permissions: ['clipboard-read', 'clipboard-write'] }, '#demo');
     await p.click('#key-16');
-    await p.click('.codes >> text="F5"');
+    await p.click('.drawn >> text="F5"');
     await nav(p, 'Settings');
     await p.fill('input[maxlength="20"]', 'Shooter');
     await p.press('input[maxlength="20"]', 'Enter');
@@ -448,7 +538,7 @@ const tests = {
     await p.waitForSelector('nav');
     assert.equal(await p.locator('text="Demo board with LEDs:"').count(), 0);
     await p.click('#key-16');
-    await p.click('.codes >> text="F5"');
+    await p.click('.drawn >> text="F5"');
     await p.waitForSelector('text="Save to keyboard"');
     await p.click('text="Save to keyboard"');
     await p.waitForSelector('text="Saved to the keyboard"');
@@ -458,7 +548,20 @@ const tests = {
     await p.waitForSelector('text="Open the demo"');
     await p.click('text="Connect keyboard"');
     await p.waitForSelector('#key-16 >> text="F5"');
+    await nav(p, 'Controller');
+    await p.click('text="Driving"');
+    await p.waitForSelector('.key >> text="RT"');
 
+    // The keyboard restarts when it becomes a controller, and the page waits for it.
+    await p.click('text="Save to keyboard"');
+    await p.waitForSelector('text="Saved to the keyboard"');
+    await p.evaluate(() => window.unplug());
+    await p.waitForSelector('text=/^Saved. The keyboard restarts/');
+    await p.waitForSelector('text="Open the demo"');
+    await p.evaluate(() => window.replug());
+    await p.waitForSelector('h1:text-is("Controller")');
+
+    await p.waitForTimeout(3000);
     await p.evaluate(() => window.unplug());
     await p.waitForSelector('text=The keyboard was unplugged');
     await p.waitForSelector('text="Open the demo"');

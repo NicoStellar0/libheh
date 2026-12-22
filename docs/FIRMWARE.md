@@ -198,6 +198,15 @@ fn type_out<const N: usize>(
 - Macros play one at a time, repeating ones included. A key pressed on one layer releases what it pressed, even if the
   layer has changed since.
 
+### Mouse and controller
+
+[`mouse.rs`](../crates/heh-core/src/mouse.rs) and [`controller.rs`](../crates/heh-core/src/controller.rs) work the
+same way: `Mouse` takes the mouse keycodes and gives back 5-byte reports for `MOUSE_REPORT_DESCRIPTOR`,
+`Pad` takes the depth of every key and gives back the 20 bytes that drivers for Xbox 360 controllers
+expect. That interface is not HID: class `FF`, subclass `5D`, protocol `01`. Offer it only while a
+profile uses it, because games change their hints as soon as a controller is there.
+[`usb.rs`](../../firmware/app/src/usb.rs) shows both.
+
 ## 4. Calibrate
 
 [PROTOCOL.md](PROTOCOL.md#calibration) describes the steps, and

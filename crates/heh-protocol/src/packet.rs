@@ -102,6 +102,12 @@ Blob {
     Paint = 8,
     /// One `Name` per profile.
     Names = 9,
+    /// `index = profile`, one [`crate::PadInput`] per key.
+    Pad = 10,
+    /// `index = profile`, one [`crate::PadOptions`].
+    PadOptions = 11,
+    /// One [`crate::Indicator`] per [`crate::IndicatorKind`].
+    Indicators = 12,
 });
 
 /// Required payload for `FactoryReset` and `Bootloader`, so that a corrupted or

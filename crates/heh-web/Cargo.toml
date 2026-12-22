@@ -27,9 +27,9 @@ console_error_panic_hook = "0.1"
 [dependencies.web-sys]
 version = "0.3"
 features = [
-    "Blob", "BlobPropertyBag", "Clipboard", "CssStyleDeclaration", "Document", "Element", "File", "FileList", "HtmlAnchorElement",
+    "Blob", "BlobPropertyBag", "Clipboard", "CssStyleDeclaration", "Document", "DomRect", "Element", "File", "FileList", "HtmlAnchorElement",
     "HtmlElement", "HtmlInputElement", "HtmlSelectElement", "HtmlTextAreaElement", "KeyboardEvent", "Location",
-    "MediaQueryList", "Navigator", "Performance", "PointerEvent", "Storage", "Url", "Window",
+    "MediaQueryList", "Navigator", "Performance", "PointerEvent", "ScrollIntoViewOptions", "ScrollLogicalPosition", "Storage", "Url", "Window",
     # WebHID, still marked unstable by web-sys
     "Hid", "HidCollectionInfo", "HidConnectionEvent", "HidDevice", "HidDeviceFilter", "HidDeviceRequestOptions",
     "HidInputReportEvent",

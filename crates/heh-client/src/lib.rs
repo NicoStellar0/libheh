@@ -103,6 +103,10 @@ pub struct Profile {
     pub actuation: Vec<Actuation>,
     pub advanced: Vec<AdvancedKey>,
     pub macros: Vec<Vec<MacroStep>>,
+    /// What each key does on the controller, and how that behaves. Empty on a
+    /// keyboard without `Features::CONTROLLER`, and left alone when writing.
+    pub pad: Vec<PadInput>,
+    pub pad_options: Option<PadOptions>,
 }
 
 struct Code(u16);
@@ -284,7 +288,14 @@ impl<T: Transport> Client<T> {
         for m in 0..caps.macros {
             macros.push(self.read_table(Blob::Macro, p << 4 | m, MACRO_STEPS).await?);
         }
+        let (mut pad, mut pad_options) = (Vec::new(), None);
+        if caps.features.has(Features::CONTROLLER) {
+            pad = self.read_table(Blob::Pad, p, keys).await?;
+            pad_options = self.read_table(Blob::PadOptions, p, 1).await?.pop();
+        }
         Ok(Profile {
+            pad,
+            pad_options,
             keymap,
             macros,
             actuation: self.read_table(Blob::Actuation, p, keys).await?,
@@ -302,7 +313,25 @@ impl<T: Transport> Client<T> {
             self.replace_table(Blob::Macro, p << 4 | m as u8, steps).await?;
         }
         self.replace_table(Blob::Actuation, p, &profile.actuation).await?;
-        self.replace_table(Blob::Advanced, p, &profile.advanced).await
+        self.replace_table(Blob::Advanced, p, &profile.advanced).await?;
+        if let Some(options) = profile.pad_options {
+            self.replace_table(Blob::Pad, p, &profile.pad).await?;
+            self.set_pad_options(p, options).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn set_pad(&self, profile: u8, key: u8, input: PadInput) -> Result<()> {
+        self.write_table(Blob::Pad, profile, key as usize, &[input]).await
+    }
+    pub async fn set_pad_options(&self, profile: u8, options: PadOptions) -> Result<()> {
+        self.write_table(Blob::PadOptions, profile, 0, &[options]).await
+    }
+    pub async fn indicators(&self) -> Result<Vec<Indicator>> {
+        self.read_table(Blob::Indicators, 0, IndicatorKind::ALL.len()).await
+    }
+    pub async fn set_indicator(&self, kind: IndicatorKind, value: Indicator) -> Result<()> {
+        self.write_table(Blob::Indicators, 0, kind as usize, &[value]).await
     }
 
     pub async fn set_keycode(&self, profile: u8, layer: u8, key: u8, code: u16) -> Result<()> {

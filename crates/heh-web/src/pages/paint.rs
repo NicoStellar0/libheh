@@ -16,11 +16,11 @@ const COLOURS: [(&str, [u8; 3]); 9] = [
     ("Off", [0, 0, 0]),
 ];
 
-fn hex([r, g, b]: [u8; 3]) -> String {
+pub fn hex([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-fn from_hex(hex: &str) -> Option<[u8; 3]> {
+pub fn from_hex(hex: &str) -> Option<[u8; 3]> {
     let [_, rgb @ ..] = u32::from_str_radix(hex.strip_prefix('#')?, 16).ok()?.to_be_bytes();
     Some(rgb)
 }

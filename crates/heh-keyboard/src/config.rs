@@ -31,8 +31,12 @@ impl Wire for Rgb {
 pub struct Profile<const KEYS: usize> {
     pub keymap: [[Code; KEYS]; LAYERS],
     pub actuation: [Actuation; KEYS],
-    pub advanced: [AdvancedKey; ADVANCED],
+    advanced: [AdvancedKey; ADVANCED],
+    /// None of the slots from here on is in use. Spares every scan the look.
+    advanced_end: u8,
     pub macros: [[MacroStep; MACRO_STEPS]; MACROS],
+    pub pad: [PadInput; KEYS],
+    pub pad_options: PadOptions,
 }
 
 impl<const KEYS: usize> Bindings for Profile<KEYS> {
@@ -43,7 +47,7 @@ impl<const KEYS: usize> Bindings for Profile<KEYS> {
         self.keymap[layer as usize][key as usize].0
     }
     fn advanced(&self) -> &[AdvancedKey] {
-        &self.advanced
+        self.advanced.get(..self.advanced_end as usize).unwrap_or(&self.advanced)
     }
     fn macro_step(&self, number: u8, step: usize) -> MacroStep {
         self.macros.get(number as usize).and_then(|m| m.get(step)).copied().unwrap_or_default()
@@ -76,6 +80,7 @@ pub struct Config<const KEYS: usize, const GLOW: usize> {
     pub key_paint: [Rgb; KEYS],
     pub glow_paint: [Rgb; GLOW],
     pub names: [Name; PROFILES],
+    pub indicators: [Indicator; IndicatorKind::ALL.len()],
 }
 
 /// The parts of a [`Config`] in flash: the blobs of the protocol, and these.
@@ -83,7 +88,7 @@ pub struct Config<const KEYS: usize, const GLOW: usize> {
 pub(crate) const SETTINGS: u8 = 0xF0;
 pub(crate) const LIGHTING: u8 = 0xF1;
 pub(crate) const LAYOUT: u8 = 0xF2;
-pub(crate) const PARTS: [u8; 12] = [
+pub(crate) const PARTS: [u8; 15] = [
     SETTINGS,
     LIGHTING,
     LAYOUT,
@@ -96,6 +101,9 @@ pub(crate) const PARTS: [u8; 12] = [
     Blob::Fx as u8,
     Blob::Paint as u8,
     Blob::Names as u8,
+    Blob::Pad as u8,
+    Blob::PadOptions as u8,
+    Blob::Indicators as u8,
 ];
 
 /// Bytes that belong together and are checked together.
@@ -113,6 +121,9 @@ pub(crate) fn record(part: u8) -> usize {
             Some(Blob::Curve) => Curve::SIZE,
             Some(Blob::Paint) => Rgb::SIZE,
             Some(Blob::Names) => Name::SIZE,
+            Some(Blob::Pad) => PadInput::SIZE,
+            Some(Blob::PadOptions) => PadOptions::SIZE,
+            Some(Blob::Indicators) => Indicator::SIZE,
             Some(Blob::Fx | Blob::Descriptor) | None => 1,
         },
     }
@@ -185,7 +196,10 @@ impl<const KEYS: usize, const GLOW: usize> Config<KEYS, GLOW> {
             keymap: *board.keymap,
             actuation: [Actuation::default(); KEYS],
             advanced: [AdvancedKey::default(); ADVANCED],
+            advanced_end: 0,
             macros: [[MacroStep::End; MACRO_STEPS]; MACROS],
+            pad: [PadInput::None; KEYS],
+            pad_options: PadOptions::default(),
         };
         let polling = PollingRate::ALL.iter().rev().find(|p| board.polling.has(p.flag())).copied();
         Self {
@@ -199,6 +213,7 @@ impl<const KEYS: usize, const GLOW: usize> Config<KEYS, GLOW> {
             key_paint: [Rgb([255; 3]); KEYS],
             glow_paint: [Rgb([255; 3]); GLOW],
             names: [Name::default(); PROFILES],
+            indicators: core::array::from_fn(|i| factory_indicator(IndicatorKind::ALL[i], &board.keymap[0])),
         }
     }
 
@@ -240,6 +255,9 @@ impl<const KEYS: usize, const GLOW: usize> Config<KEYS, GLOW> {
             Blob::Paint if index == 0 => read(&self.key_paint, offset, out),
             Blob::Paint if index == 1 => read(&self.glow_paint, offset, out),
             Blob::Names if index == 0 => read(&self.names, offset, out),
+            Blob::Pad => read(&self.profile(index)?.pad, offset, out),
+            Blob::PadOptions => read(core::slice::from_ref(&self.profile(index)?.pad_options), offset, out),
+            Blob::Indicators if index == 0 => read(&self.indicators, offset, out),
             _ => Err(NONE),
         }
     }
@@ -270,7 +288,7 @@ impl<const KEYS: usize, const GLOW: usize> Config<KEYS, GLOW> {
         let blob = Blob::from_u8(part).ok_or(NONE)?;
         let profile = match blob {
             Blob::Keymap | Blob::Macro => hi as usize,
-            Blob::Actuation | Blob::Advanced => one,
+            Blob::Actuation | Blob::Advanced | Blob::Pad | Blob::PadOptions => one,
             _ => 0,
         };
         let profile = self.profiles.get_mut(profile).ok_or(NONE)?;
@@ -278,7 +296,12 @@ impl<const KEYS: usize, const GLOW: usize> Config<KEYS, GLOW> {
             Blob::Descriptor => Err(Status::Unsupported),
             Blob::Keymap => write(profile.keymap.get_mut(lo).ok_or(NONE)?, offset, data, |_| true),
             Blob::Actuation => write(&mut profile.actuation, offset, data, |_| true),
-            Blob::Advanced => write(&mut profile.advanced, offset, data, valid_advanced::<KEYS>),
+            Blob::Advanced => {
+                let result = write(&mut profile.advanced, offset, data, valid_advanced::<KEYS>);
+                let last = profile.advanced.iter().rposition(|a| a.kind != AdvancedKind::Empty);
+                profile.advanced_end = last.map_or(0, |n| n as u8 + 1);
+                result
+            }
             Blob::Macro => write(profile.macros.get_mut(lo).ok_or(NONE)?, offset, data, |_| true),
             Blob::Calibration if index == 0 => {
                 write(&mut self.calibration, offset, data, |c| (c.curve as usize) < CURVES)
@@ -294,6 +317,13 @@ impl<const KEYS: usize, const GLOW: usize> Config<KEYS, GLOW> {
             Blob::Paint if index == 0 => write(&mut self.key_paint, offset, data, |_| true),
             Blob::Paint if index == 1 => write(&mut self.glow_paint, offset, data, |_| true),
             Blob::Names if index == 0 => write(&mut self.names, offset, data, |_| true),
+            Blob::Pad => write(&mut profile.pad, offset, data, |_| true),
+            Blob::PadOptions => {
+                write(core::slice::from_mut(&mut profile.pad_options), offset, data, PadOptions::is_valid)
+            }
+            Blob::Indicators if index == 0 => write(&mut self.indicators, offset, data, |i| {
+                i.keys.iter().all(|k| *k == heh_protocol::NONE || (*k as usize) < KEYS)
+            }),
             _ => Err(NONE),
         }
     }
@@ -302,6 +332,23 @@ impl<const KEYS: usize, const GLOW: usize> Config<KEYS, GLOW> {
     pub(crate) fn curves_ok(&self) -> bool {
         self.curves.iter().all(Curve::is_valid)
     }
+}
+
+/// Locks shine on the keys that switch them.
+fn factory_indicator(kind: IndicatorKind, keymap: &[Code]) -> Indicator {
+    let (usage, colour) = match kind {
+        IndicatorKind::NumLock => (0x53, [255, 255, 255]),
+        IndicatorKind::CapsLock => (0x39, [255, 255, 255]),
+        IndicatorKind::ScrollLock => (0x47, [255, 255, 255]),
+        IndicatorKind::Compose | IndicatorKind::Kana => (0, [0, 200, 255]),
+        IndicatorKind::WinLock => (0xE3, [255, 60, 0]),
+        IndicatorKind::Macro => (0, [255, 0, 0]),
+        IndicatorKind::Layer => (0, [0, 160, 255]),
+    };
+    let mut keys = [NONE; INDICATOR_KEYS];
+    let found = keymap.iter().enumerate().filter(|(_, c)| usage != 0 && c.0 == usage);
+    keys.iter_mut().zip(found).for_each(|(to, (k, _))| *to = k as u8);
+    Indicator { on: true, colour, keys }
 }
 
 pub(crate) fn valid_lighting(l: &Lighting) -> bool {

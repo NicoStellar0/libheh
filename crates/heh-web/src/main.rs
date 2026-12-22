@@ -109,17 +109,60 @@ fn Root() -> impl IntoView {
     }
 }
 
-const NAV: &[(Page, &str)] = &[
-    (Page::Keys, "Keys"),
-    (Page::Actuation, "Actuation"),
-    (Page::Behaviour, "Key behaviour"),
-    (Page::Macros, "Macros"),
-    (Page::Lighting, "Lighting"),
-    (Page::Calibration, "Calibration"),
-    (Page::Test, "Test"),
-    (Page::Layout, "Layout"),
-    (Page::Settings, "Settings"),
+struct Section {
+    page: Page,
+    name: &'static str,
+    about: &'static str,
+    /// Path of an icon in a box of 20.
+    icon: &'static str,
+}
+
+const fn section(page: Page, name: &'static str, about: &'static str, icon: &'static str) -> Section {
+    Section { page, name, about, icon }
+}
+
+#[rustfmt::skip]
+const NAV: &[(&str, &[Section])] = &[
+    ("Typing", &[
+        section(Page::Keys, "Keys", "Choose a key on the board, then what it does.",
+            "M3.5 5.5h13a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM5.7 8.5h.01M8.6 8.5h.01M11.4 8.5h.01M14.3 8.5h.01M7 11.6h6"),
+        section(Page::Actuation, "Actuation", "How far a key has to go down before it counts, and when it lets go again.",
+            "M10 2.5v9.5M6.3 8.4 10 12l3.7-3.6M3.5 16.5h13"),
+        section(Page::Behaviour, "Key behaviour", "Keys that limit each other or do more than one job.",
+            "M2.5 10h5l4-5h6M7.5 10l4 5h6M15 2.6 17.5 5 15 7.4M15 12.6l2.5 2.4-2.5 2.4"),
+        section(Page::Macros, "Macros", "Sequences of keys that a single one plays.",
+            "M3 5.5h9M3 10h5.5M3 14.5h5.5M12.5 9.5v6.6l5-3.3z"),
+        section(Page::Controller, "Controller", "Keys as an Xbox controller. How deep you press is how far the stick goes.",
+            "M6.2 5.5h7.6a4 4 0 0 1 3.9 3.3l.7 3.8a2.1 2.1 0 0 1-3.8 1.5l-1.3-1.8H6.7l-1.3 1.8a2.1 2.1 0 0 1-3.8-1.5l.7-3.8a4 4 0 0 1 3.9-3.3zM6.8 7.6v2.8M5.4 9h2.8M12.4 9.9h.01M14.4 8.1h.01"),
+    ]),
+    ("Light", &[
+        section(Page::Lighting, "Lighting", "Effects, painted colours and games on the LEDs.",
+            "M10 2.5a5.2 5.2 0 0 0-3 9.4c.6.5.9 1.1.9 1.8h4.2c0-.7.3-1.3.9-1.8a5.2 5.2 0 0 0-3-9.4zM8.2 16.8h3.6"),
+        section(Page::Indicators, "Indicators", "Keys that light up while a lock, a macro or another layer is on.",
+            "M4.5 3.5h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM7.5 7.2a.6.6 0 1 0 .01 0M10.5 7.2h3"),
+    ]),
+    ("Board", &[
+        section(Page::Calibration, "Calibration", "Teaches the keyboard where each of its keys rests and ends.",
+            "M10 2.5v3.2M10 14.3v3.2M2.5 10h3.2M14.3 10h3.2M10 5.7a4.3 4.3 0 1 0 0 8.6 4.3 4.3 0 0 0 0-8.6z"),
+        section(Page::Test, "Test", "What arrives at the computer, and how well each key measures.",
+            "M2.5 10H6l2.2-5.5 3.6 11L14 10h3.5"),
+        section(Page::Layout, "Layout", "The keys you have mounted. All other positions stay silent.",
+            "M3 3.5h6v5.2H3zM12 3.5h5v5.2h-5zM3 11.5h10v5H3zM16 11.5h1v5h-1z"),
+        section(Page::Settings, "Settings", "Polling, dead zones, profiles and firmware.",
+            "M2.5 6h8.2M14.8 6h2.7M2.5 14h2.7M9.3 14h8.2M12.7 3.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2zM7.2 11.9a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2z"),
+    ]),
 ];
+
+/// A keycap from above.
+#[component]
+pub fn Mark() -> impl IntoView {
+    view! {
+        <svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="1" y="1" width="22" height="22" rx="5" />
+            <path d="M7.5 6.5v9M16.5 6.5v9M7.5 11h9" />
+        </svg>
+    }
+}
 
 #[component]
 fn Shell() -> impl IntoView {
@@ -132,23 +175,43 @@ fn Shell() -> impl IntoView {
     let nav = move || {
         let session = app.session();
         NAV.iter()
-            .filter(|(p, _)| session.offers(*p))
-            .map(|&(p, name)| {
-                view! {
-                    <button
-                        type="button"
-                        aria-current=move || (app.page.get() == p).then_some("page")
-                        on:click=move |_| app.page.set(p)
-                    >
-                        {name}
-                    </button>
-                }
+            .map(|(group, sections)| {
+                let items = sections
+                    .iter()
+                    .filter(|s| session.offers(s.page))
+                    .map(|s| {
+                        view! {
+                            <button
+                                type="button"
+                                aria-current=move || (app.page.get() == s.page).then_some("page")
+                                on:click=move |_| app.page.set(s.page)
+                            >
+                                <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d=s.icon /></svg>
+                                {s.name}
+                            </button>
+                        }
+                    })
+                    .collect_view();
+                (!items.is_empty()).then(|| view! { <div class="nav-group"><p>{*group}</p>{items}</div> })
             })
             .collect_view()
+    };
+    let here = move || NAV.iter().flat_map(|g| g.1).find(|s| s.page == app.page.get());
+    let device = move || {
+        let session = app.session();
+        let [a, b, c] = session.hello.firmware;
+        let rate = app.settings.get().polling.hz() / 1000;
+        view! {
+            <div class="device" class:demo-board=app.is_demo()>
+                <p>{if app.is_demo() { "Demo, nothing connected" } else { "Connected by USB" }}</p>
+                <p>{format!("Firmware {a}.{b}.{c}, {rate} kHz")}</p>
+            </div>
+        }
     };
     view! {
         <header class="bar" inert=move || app.updating.get().is_some()>
             <button type="button" class="name" on:click=move |_| app.disconnect() title="Leave and go to the start page">
+                <Mark />
                 {move || app.session().board.name.clone()}
             </button>
             <Show when=move || app.is_demo()>
@@ -198,14 +261,17 @@ fn Shell() -> impl IntoView {
             </div>
         </header>
         <div class="shell" class:busy=app.busy inert=move || app.updating.get().is_some()>
-            <nav aria-label="Sections">{nav}</nav>
+            <nav aria-label="Sections">{nav}{device}</nav>
             <main>
+                {move || here().map(|s| view! { <header class="title"><h1>{s.name}</h1><p>{s.about}</p></header> })}
                 {move || match app.page.get() {
                     Page::Landing => ().into_any(),
                     Page::Keys => view! { <pages::Keys /> }.into_any(),
                     Page::Actuation => view! { <pages::Actuation /> }.into_any(),
                     Page::Behaviour => view! { <pages::Behaviour /> }.into_any(),
                     Page::Macros => view! { <pages::Macros /> }.into_any(),
+                    Page::Controller => view! { <pages::Controller /> }.into_any(),
+                    Page::Indicators => view! { <pages::Indicators /> }.into_any(),
                     Page::Lighting => view! { <pages::Lighting /> }.into_any(),
                     Page::Calibration => view! { <pages::Calibration /> }.into_any(),
                     Page::Test => view! { <pages::Tester /> }.into_any(),

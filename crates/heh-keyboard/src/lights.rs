@@ -24,7 +24,14 @@ pub struct View<const KEYS: usize, const GLOW: usize> {
     pub(crate) key_colours: [[u8; 3]; KEYS],
     pub(crate) glow_colours: [[u8; 3]; GLOW],
     pub(crate) own: [Fx; 2],
+    /// Keys that indicate something, in their colour.
+    pub(crate) marks: [Option<[u8; 3]>; KEYS],
+    /// Leave all other keys dark.
+    pub(crate) marks_only: bool,
 }
+
+/// Indicators stay readable at low brightness.
+const MARK_BRIGHTNESS: u8 = 80;
 
 impl<const KEYS: usize, const GLOW: usize> Default for View<KEYS, GLOW> {
     fn default() -> Self {
@@ -39,6 +46,8 @@ impl<const KEYS: usize, const GLOW: usize> Default for View<KEYS, GLOW> {
             key_colours: [[0; 3]; KEYS],
             glow_colours: [[0; 3]; GLOW],
             own: [Fx { len: 0, code: [0; FX_MAX] }; 2],
+            marks: [None; KEYS],
+            marks_only: false,
         }
     }
 }
@@ -147,7 +156,7 @@ impl<const KEYS: usize, const GLOW: usize> Lights<KEYS, GLOW> {
             return [true; 2];
         }
         let [per_key, underglow] = &view.lighting;
-        let lit = [per_key.on && per_key.brightness != 0, underglow.on && underglow.brightness != 0];
+        let mut lit = [per_key.on && per_key.brightness != 0, underglow.on && underglow.brightness != 0];
         if lit[0] {
             let frame = self.frame(0, self.count, per_key);
             let led = |k: usize| {
@@ -165,6 +174,15 @@ impl<const KEYS: usize, const GLOW: usize> Lights<KEYS, GLOW> {
                 Some(Led { x, y, index: i as f32, age: LONG_AGO, ..Default::default() })
             };
             paint(underglow, &view.own[1], &frame, led, &view.glow_colours, glow);
+        }
+        if view.marks_only {
+            *keys = [[0; 3]; KEYS];
+        }
+        for ((led, mark), _) in keys.iter_mut().zip(&view.marks).zip(&self.places).filter(|(_, p)| p.is_some()) {
+            if let Some(colour) = mark {
+                *led = to_rgb8(colour.map(|v| v as f32 / 255.0), per_key.brightness.max(MARK_BRIGHTNESS));
+                lit[0] = true;
+            }
         }
         lit
     }

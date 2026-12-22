@@ -1,8 +1,10 @@
 mod actuation;
 mod behaviour;
 mod calibration;
+mod controller;
 mod games;
 mod group;
+mod indicators;
 mod influence;
 mod keys;
 mod landing;
@@ -13,11 +15,14 @@ mod paint;
 mod settings;
 mod share;
 pub mod tester;
+mod timeline;
 mod update;
 
 pub use actuation::Actuation;
 pub use behaviour::Behaviour;
 pub use calibration::Calibration;
+pub use controller::{stick_table, Controller, PadView};
+pub use indicators::Indicators;
 pub use keys::Keys;
 pub use landing::Landing;
 pub use layout::Layout;

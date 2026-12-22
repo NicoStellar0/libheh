@@ -1,11 +1,14 @@
 use crate::{
     config::REPOSITORY,
     link,
+    pages::{stick_table, PadView},
     state::{use_app, LinkState, Page},
     switches,
     ui::{Keyboard, Scope, Toggle},
+    Mark,
 };
 use heh_fx::BUILTIN;
+use heh_protocol::{PadInput, PadOptions};
 use leptos::prelude::*;
 
 #[component]
@@ -28,12 +31,18 @@ pub fn Landing() -> impl IntoView {
             focus.set(Some(16));
         }
     });
+    let stick = Signal::derive(move || {
+        app.profile.with(|p| p.keymap.first().map(|base| stick_table(base)).unwrap_or_default())
+    });
     let docs = |file: &str| format!("{REPOSITORY}/blob/HEAD/webdriver/docs/{file}");
     view! {
         <div class="landing">
             <header>
-                <span class="name">"HEH web driver"</span>
-                <a href=REPOSITORY target="_blank" rel="noopener">"Source code"</a>
+                <span class="name"><Mark />"HEH web driver"</span>
+                <div class="links-row">
+                    <a href=docs("FIRMWARE.md") target="_blank" rel="noopener">"For firmware"</a>
+                    <a href=REPOSITORY target="_blank" rel="noopener">"Source code"</a>
+                </div>
             </header>
             <section class="hero">
                 <h1>"Set up your Hall\u{2011}effect keyboard in the browser"</h1>
@@ -72,17 +81,30 @@ pub fn Landing() -> impl IntoView {
                 </div>
                 <Scope key=focus />
             </section>
+            <section class="depth">
+                <PadView table=stick options=PadOptions::default() chosen=PadInput::None />
+                <div>
+                    <h2>"Walk slowly, with W A S D"</h2>
+                    <p>
+                        "A keyboard that knows depth can be a game controller too. Every key can be a direction, a trigger or a button, with a curve from its travel to the stick."
+                    </p>
+                    <p>"Try it with W A S D on the keyboard above. It works in games made for an Xbox controller, while the other keys go on typing."</p>
+                </div>
+            </section>
             <section class="offers">
                 <h2>"What you can set"</h2>
                 <dl>
                     <div><dt>"Actuation"</dt><dd>"A depth for every key, rapid trigger with separate press and release distances, and continuous mode."</dd></div>
                     <div><dt>"Opposing keys"</dt><dd>"Snap Tap, Rappy Snappy and four more ways to resolve A and D held together, and the same for groups of up to six keys."</dd></div>
                     <div><dt>"One key, several jobs"</dt><dd>"Dynamic keystrokes with four stages, tap or hold, toggles, a key on release, and recorded macros that can repeat."</dd></div>
-                    <div><dt>"Layers"</dt><dd>"Remap everything on every layer, by clicking or simply by typing the new key."</dd></div>
+                    <div><dt>"Ready-made"</dt><dd>"Presets for strafing, crouching, arrows and F keys. Each shows on a timeline what the computer will see."</dd></div>
+                    <div><dt>"Layers"</dt><dd>"Remap everything on every layer, by clicking or by typing the new key. Media, mouse and shortcuts of your own included."</dd></div>
+                    <div><dt>"Calibration"</dt><dd>{format!("One press of every key, and the curves of {} switches. If yours is missing, ask for it from the page.", switches::all().len())}</dd></div>
                     <div><dt>"Proof"</dt><dd>"A test page that shows what arrives at the computer, and a check of how much neighbouring magnets disturb each other."</dd></div>
                     <div><dt>"Light"</dt><dd>{format!("{} effects for per-key LEDs and underglow, colours painted key by key, a small language to write your own, plus Snake and Minesweeper on the keys.", BUILTIN.len())}</dd></div>
+                    <div><dt>"Indicators"</dt><dd>"Keys that light up for Caps Lock, a locked Win key or a running macro, and those of a layer while you hold its key."</dd></div>
                     <div><dt>"Sharing"</dt><dd>"Named profiles, and a link that carries all settings of one. Nothing is uploaded: the link itself holds them."</dd></div>
-                    <div><dt>"Speed"</dt><dd>"1, 2, 4 or 8 kHz polling and n-key rollover, as far as the controller allows."</dd></div>
+                    <div><dt>"Speed"</dt><dd>"1, 2, 4 or 8 kHz polling and n-key rollover, as far as the chip in it allows."</dd></div>
                     <div><dt>"Layouts"</dt><dd>"ANSI, ISO, split keys and spacebars, with or without Win keys, read from the keyboard itself."</dd></div>
                 </dl>
             </section>

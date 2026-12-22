@@ -25,7 +25,7 @@ pub trait Bindings {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// A keyboard usage (`0x04..=0xE7`) or media code changed.
+    /// A keyboard usage (`0x04..=0xE7`), media or mouse code changed.
     Down(u16),
     Up(u16),
     /// One of [`keycode::system`], to be carried out by the firmware.
@@ -91,8 +91,8 @@ pub struct Output<const KEYS: usize> {
     keys: [State; KEYS],
     /// Some of them may be [`State::Undecided`].
     undecided: bool,
-    /// How many sources hold a usage (low half) or media code (high half).
-    count: [u8; 0x110],
+    /// How many sources hold a usage, media or mouse code.
+    count: [u8; 0x130],
     taps: [(u16, u32); TAPS],
     playing: Option<Playing>,
     base: u8,
@@ -102,13 +102,20 @@ pub struct Output<const KEYS: usize> {
     now: u32,
 }
 
+impl State {
+    /// Whether time or depth can change it while the key stays down.
+    fn waits(&self) -> bool {
+        matches!(self, State::Undecided { .. } | State::Dynamic { .. })
+    }
+}
+
 impl<const KEYS: usize> Default for Output<KEYS> {
     fn default() -> Self {
         Self {
             win_lock: false,
             keys: [State::Up; KEYS],
             undecided: false,
-            count: [0; 0x110],
+            count: [0; 0x130],
             taps: [(0, 0); TAPS],
             playing: None,
             base: 0,
@@ -126,7 +133,12 @@ impl<const KEYS: usize> Output<KEYS> {
         (0..16).rev().find(|l| self.active(*l)).unwrap_or(0)
     }
 
-    /// Whether a keyboard usage or media code is down. Build reports from this
+    /// Whether a macro is running.
+    pub fn is_playing(&self) -> bool {
+        self.playing.is_some()
+    }
+
+    /// Whether a keyboard usage, media or mouse code is down. Build reports from this
     /// after [`Self::update`].
     pub fn is_down(&self, code: u16) -> bool {
         self.count.get(code as usize).is_some_and(|n| *n > 0)
@@ -160,20 +172,30 @@ impl<const KEYS: usize> Output<KEYS> {
         }
         self.play(bindings, send);
 
+        // Most of the time there is nothing to do. This is where a scan spends
+        // its time, so look once at every key instead of three times.
+        let (mut released, mut started, mut waiting) = (false, false, false);
+        for (pressed, state) in pressed.iter().zip(&self.keys) {
+            let up = matches!(state, State::Up | State::Latched(_));
+            released |= !pressed & !up;
+            started |= pressed & up;
+            waiting |= state.waits();
+        }
         // Releases first: a tap that ends in the same scan as another key
         // starts is still a tap.
-        for k in 0..KEYS {
+        for k in 0..if released { KEYS } else { 0 } {
             if !pressed[k] && !matches!(self.keys[k], State::Up | State::Latched(_)) {
                 self.key_up(k, send);
             }
         }
-        for k in 0..KEYS {
+        for k in 0..if started { KEYS } else { 0 } {
             if pressed[k] && matches!(self.keys[k], State::Up | State::Latched(_)) {
                 self.decide_others(send);
                 self.key_down(k, bindings, send);
+                waiting |= self.keys[k].waits();
             }
         }
-        for k in 0..KEYS {
+        for k in 0..if waiting { KEYS } else { 0 } {
             match self.keys[k] {
                 State::Undecided { hold, since, term, .. } if self.now.wrapping_sub(since) >= term as u32 => {
                     self.keys[k] = State::Code(hold);
@@ -235,6 +257,10 @@ impl<const KEYS: usize> Output<KEYS> {
             if code != keycode::TRANSPARENT {
                 break;
             }
+        }
+        if code == keycode::GRAVE_ESC {
+            let other = [0xE1, 0xE5, 0xE3, 0xE7].iter().any(|m| self.is_down(*m));
+            code = if other { 0x35 } else { 0x29 };
         }
         // Modifiers do not use up a "next key only" layer.
         if !matches!(Keycode::from(code), Keycode::Layer(LayerOp::OneShot, _) | Keycode::Key(0xE0..=0xE7)) {
@@ -424,11 +450,16 @@ impl<const KEYS: usize> Output<KEYS> {
     /// Start or stop what a keycode stands for.
     fn set(&mut self, code: u16, down: bool, send: &mut impl FnMut(Event)) {
         match Keycode::from(code) {
-            Keycode::Key(_) | Keycode::Media(_) => self.hold(code, down, send),
-            Keycode::ModTap { mods, .. } => {
-                let right = if mods & 16 != 0 { 4 } else { 0 };
-                for bit in (0..4).filter(|b| mods & 1 << b != 0) {
-                    self.hold(0xE0 + right + bit, down, send);
+            Keycode::Key(_) | Keycode::Media(_) | Keycode::Mouse(_) => self.hold(code, down, send),
+            Keycode::ModTap { mods, .. } => self.hold_mods(mods, down, send),
+            Keycode::Shortcut { mods, usage } => {
+                // The modifiers surround the key.
+                if down {
+                    self.hold_mods(mods, true, send);
+                }
+                self.hold(usage as u16, down, send);
+                if !down {
+                    self.hold_mods(mods, false, send);
                 }
             }
             Keycode::LayerTap { layer, .. } | Keycode::Layer(LayerOp::Momentary, layer) => self.hold_layer(layer, down),
@@ -464,6 +495,13 @@ impl<const KEYS: usize> Output<KEYS> {
             },
             Keycode::System(code) if down => send(Event::System(code)),
             _ => {}
+        }
+    }
+
+    fn hold_mods(&mut self, mods: u8, down: bool, send: &mut impl FnMut(Event)) {
+        let right = if mods & 16 != 0 { 4 } else { 0 };
+        for bit in (0..4).filter(|b| mods & 1 << b != 0) {
+            self.hold(0xE0 + right + bit, down, send);
         }
     }
 

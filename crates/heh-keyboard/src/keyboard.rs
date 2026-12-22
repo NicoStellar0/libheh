@@ -1,13 +1,13 @@
 use crate::board::*;
 use crate::calibrate::{learn, Calibrating};
-use crate::config::{self, Config};
+use crate::config::{self, Code, Config};
 use crate::effects::EFFECTS;
 use crate::lights::View;
 use crate::report::{Queue, Report};
 use crate::storage::Job;
 use crate::update::Update;
 use core::cell::Cell;
-use heh_core::{quiet_counts, Event, Group, KeyEngine, Output, Socd};
+use heh_core::{quiet_counts, Bindings, Event, Group, KeyEngine, Mouse, MouseReport, Output, Pad, Socd, PAD_REPORT};
 use heh_protocol::*;
 
 /// The page is gone if it has not asked for anything for this long. Browsers
@@ -15,6 +15,8 @@ use heh_protocol::*;
 const SILENCE_MS: u32 = 10_000;
 /// Changes made with keys are saved after this pause.
 const AUTOSAVE_MS: u32 = 3000;
+/// Time for the page to hear that saving has worked, before a restart.
+const RESTART_MS: u32 = 500;
 const DESCRIPTOR: usize = 2048;
 
 pub struct Keyboard<const KEYS: usize, const GLOW: usize> {
@@ -46,6 +48,17 @@ pub struct Keyboard<const KEYS: usize, const GLOW: usize> {
     typing_in: u8,
     typed: Report,
     reports: Queue,
+    mouse: Mouse,
+    pad: Pad,
+    /// What the last controller report was made from, and that report.
+    pad_seen: (Pad, PadOptions),
+    pad_sent: [u8; PAD_REPORT],
+    /// Whether the computer sees a controller. `None` if that cannot change.
+    pad_exposed: Option<bool>,
+    /// When to check whether it still should.
+    pad_check: Option<u32>,
+    /// Num, Caps and Scroll Lock, Compose and Kana.
+    host_leds: u8,
     calibrating: Calibrating<KEYS>,
     /// Nobody asked for the calibration that is running, so it is not an edit.
     unasked: bool,
@@ -82,7 +95,7 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
         let config = Config::factory(&board);
         let mut keyboard = Self {
             capabilities: Capabilities {
-                features: Features(0x7_FFFF & !Features::BOOTLOADER.0),
+                features: Features(0x7F_FFFF & !Features::BOOTLOADER.0),
                 polling: board.polling,
                 keys: KEYS as u8,
                 layers: LAYERS as u8,
@@ -119,6 +132,13 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
             typing_in: 0,
             typed: Report::default(),
             reports: Queue::default(),
+            mouse: Mouse::default(),
+            pad: Pad::default(),
+            pad_seen: Default::default(),
+            pad_sent: Pad::default().report(&PadOptions::default()),
+            pad_exposed: None,
+            pad_check: None,
+            host_leds: 0,
             calibrating: Calibrating::new(),
             unasked: false,
             frame: 0,
@@ -183,7 +203,7 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
             let curve = &self.config.curves[(cal.curve as usize).min(CURVES - 1)];
             self.reported[k] = engine.update(*value, cal, curve, &profile.actuation[k], settings);
         }
-        for (slot, state) in profile.advanced.iter().zip(&mut self.socd) {
+        for (slot, state) in profile.advanced().iter().zip(&mut self.socd) {
             if let AdvancedKind::Socd { partner, mode, both_um } = slot.kind {
                 let pair = [slot.key as usize, partner as usize];
                 let held = pair.map(|k| self.engines[k].pressed());
@@ -191,7 +211,7 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
                 (self.reported[pair[0]], self.reported[pair[1]]) = (out[0], out[1]);
             }
         }
-        for (slot, state) in profile.advanced.iter().zip(&mut self.groups) {
+        for (slot, state) in profile.advanced().iter().zip(&mut self.groups) {
             if let AdvancedKind::Group { others, mode, turn_ms } = slot.kind {
                 let mut keys = [slot.key; GROUP_KEYS];
                 keys[1..].copy_from_slice(&others);
@@ -236,9 +256,21 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
         // More than one key can control the keyboard in the same frame, but
         // hardly more than this many.
         let mut system = [0u16; 4];
-        let typed = &mut self.typed;
+        let index = (settings.profile as usize).min(PROFILES - 1);
+        let profile = &self.config.profiles[index];
+        let pad = &profile.pad_options;
+        let silent = pad.on && pad.typing == PadTyping::Nothing;
+        let (typed, mouse) = (&mut self.typed, &mut self.mouse);
         let mut send = |e: Event| {
+            if silent && matches!(e, Event::Down(_)) {
+                return;
+            }
             typed.apply(e);
+            match e {
+                Event::Down(code) => mouse.set(code, true),
+                Event::Up(code) => mouse.set(code, false),
+                Event::System(_) => {}
+            }
             if let Event::System(code) = e {
                 if let Some(free) = system.iter_mut().find(|c| **c == 0) {
                     *free = code;
@@ -252,8 +284,24 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
         }
         self.output.win_lock = settings.win_lock;
         let engines = &self.engines;
-        let profile = &self.config.profiles[(settings.profile as usize).min(PROFILES - 1)];
-        self.output.update(self.clock_ms, &self.reported, |k| engines[k].travel_um(), profile, &mut send);
+        let mut typing = &self.reported;
+        let mut some;
+        self.pad = Pad::default();
+        if pad.on && self.calibrating.phase() == CalibrationPhase::Idle {
+            some = self.reported;
+            for (k, input) in profile.pad.iter().enumerate().filter(|(k, i)| **i != PadInput::None && self.mounted[*k])
+            {
+                let full = self.config.curves[(self.config.calibration[k].curve as usize).min(CURVES - 1)].travel_um;
+                // A key that lost against another one does not move the stick.
+                let lost = engines[k].pressed() && !self.reported[k];
+                let travel = if lost { 0 } else { engines[k].travel_um() };
+                let depth = (travel as u32 * 65535 / full.max(1) as u32).min(65535) as u16;
+                self.pad.add(*input, self.reported[k], depth);
+                some[k] &= pad.typing == PadTyping::All;
+            }
+            typing = &some;
+        }
+        self.output.update(self.clock_ms, typing, |k| engines[k].travel_um(), profile, &mut send);
 
         let report = if settings.nkro { self.typed } else { self.typed.at_most_six(self.reports.last()) };
         if report != *self.reports.last() {
@@ -269,6 +317,7 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
 
     fn every_ms(&mut self) {
         let now = self.clock_ms;
+        self.mouse.tick();
         if self.reported.contains(&true) {
             self.active_ms = now;
         }
@@ -285,6 +334,32 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
             self.autosave = None;
             self.begin_save();
         }
+        if self.pad_check.is_some_and(|at| now.wrapping_sub(at) < u32::MAX / 2) && self.save_job != Job::Waiting {
+            self.pad_check = None;
+            let changed = self.pad_exposed.is_some_and(|exposed| exposed != self.wants_controller());
+            if changed && self.save_job == Job::Idle {
+                self.action = Action::Reboot;
+            }
+        }
+    }
+
+    /// Whether the computer should see a controller, going by what is in flash:
+    /// if one is on in some profile, or a key can switch it on.
+    pub fn wants_controller(&self) -> bool {
+        let switch = Code(keycode::system::CONTROLLER);
+        self.saved.profiles.iter().any(|p| p.pad_options.on || p.keymap.iter().any(|l| l.contains(&switch)))
+    }
+
+    /// Call at the start if the computer has to be told about a controller
+    /// before it can be used. The keyboard then asks for a restart when that
+    /// changes, because a computer only looks once.
+    pub fn exposes_controller(&mut self, on: bool) {
+        self.pad_exposed = Some(on);
+    }
+
+    /// The LEDs that the computer wants to see, one bit each, as they come.
+    pub fn host_leds(&mut self, bits: u8) {
+        self.host_leds = bits;
     }
 
     fn carry_out(&mut self, code: u16) {
@@ -292,6 +367,7 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
         // Do not save something half done on the page along with it.
         let mine = !self.changed || self.autosave.is_some();
         let s = &mut self.config.settings;
+        let pad = &mut self.config.profiles[(s.profile as usize).min(PROFILES - 1)].pad_options;
         let [keys, glow] = &mut self.config.lighting;
         let effects = EFFECTS.len() as u8;
         let next = |e: u8| if e + 1 < effects { e + 1 } else { 0 };
@@ -309,6 +385,7 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
             LED_FASTER => keys.speed = keys.speed.saturating_add(16),
             LED_SLOWER => keys.speed = keys.speed.saturating_sub(16),
             LED_HUE => keys.c1.h = keys.c1.h.wrapping_add(12),
+            CONTROLLER => pad.on = !pad.on,
             GLOW_TOGGLE => glow.on = !glow.on,
             GLOW_NEXT => glow.effect = next(glow.effect.min(effects)),
             _ => return,
@@ -353,13 +430,44 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
         self.saved = self.config;
         self.changed = false;
         self.save_job = Job::Waiting;
+        self.pad_check = Some(self.clock_ms.wrapping_add(RESTART_MS));
     }
 
     /// Whether a report should go out now, at the polling rate that is set.
     /// Ask after every frame.
     pub fn report_due(&self) -> bool {
+        !self.reports.is_empty() && self.may_report()
+    }
+
+    fn may_report(&self) -> bool {
         let per_report = (self.board.frames_per_ms * 1000 / self.config.settings.polling.hz()).max(1);
-        !self.reports.is_empty() && self.frame % per_report == 0
+        self.frame % per_report == 0
+    }
+
+    /// The same for [`Self::next_mouse`].
+    pub fn mouse_due(&self) -> bool {
+        self.mouse.due() && self.may_report()
+    }
+
+    pub fn next_mouse(&mut self) -> Option<MouseReport> {
+        self.mouse.next_report()
+    }
+
+    fn pad_options(&self) -> PadOptions {
+        self.config.profiles[(self.config.settings.profile as usize).min(PROFILES - 1)].pad_options
+    }
+
+    /// The same for [`Self::next_pad`].
+    pub fn pad_due(&self) -> bool {
+        self.may_report() && self.pad_seen != (self.pad, self.pad_options())
+    }
+
+    /// The controller as the driver for Xbox 360 controllers reads it, if it
+    /// has changed.
+    pub fn next_pad(&mut self) -> Option<[u8; PAD_REPORT]> {
+        self.pad_seen = (self.pad, self.pad_options());
+        let report = self.pad.report(&self.pad_seen.1);
+        (core::mem::replace(&mut self.pad_sent, report) != report).then_some(report)
     }
 
     pub fn next_report(&mut self) -> Option<Report> {
@@ -371,6 +479,10 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
         self.output.release_all(&mut |_| {});
         self.typed = Report::default();
         self.reports = Queue::default();
+        self.mouse = Mouse::default();
+        self.pad_sent = Pad::default().report(&PadOptions::default());
+        self.pad_seen = Default::default();
+        self.host_leds = 0;
     }
 
     /// The computer is asleep: no lights. Keys still make reports, and those
@@ -397,6 +509,45 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
         self.streaming
     }
 
+    fn indicates(&self, kind: IndicatorKind) -> bool {
+        match kind {
+            IndicatorKind::WinLock => self.config.settings.win_lock,
+            IndicatorKind::Macro => self.output.is_playing(),
+            IndicatorKind::Layer => self.active_layer() != 0,
+            _ => self.host_leds & 1 << kind as u8 != 0,
+        }
+    }
+
+    fn mark(&self, view: &mut View<KEYS, GLOW>) {
+        (view.marks, view.marks_only) = ([None; KEYS], false);
+        // The layer first: the others show on top of it.
+        for kind in IndicatorKind::ALL.iter().rev().filter(|k| self.indicates(**k)) {
+            let indicator = &self.config.indicators[*kind as usize];
+            if !indicator.on {
+                continue;
+            }
+            if *kind == IndicatorKind::Layer {
+                let layer = (self.active_layer() as usize).min(LAYERS - 1);
+                let profile = &self.config.profiles[(self.config.settings.profile as usize).min(PROFILES - 1)];
+                for (mark, code) in view.marks.iter_mut().zip(&profile.keymap[layer]) {
+                    *mark = (code.0 > keycode::TRANSPARENT).then_some(indicator.colour);
+                }
+                for a in profile.advanced().iter().filter(|a| a.layer as usize == layer && !a.kind.limits_keys()) {
+                    if let (Some(mark), true) = (view.marks.get_mut(a.key as usize), a.kind != AdvancedKind::Empty) {
+                        *mark = Some(indicator.colour);
+                    }
+                }
+                view.marks_only = true;
+            } else {
+                for k in indicator.keys {
+                    if let Some(mark) = view.marks.get_mut(k as usize) {
+                        *mark = Some(indicator.colour);
+                    }
+                }
+            }
+        }
+    }
+
     /// Copy what [`crate::Lights`] needs for a picture.
     pub fn look(&mut self, view: &mut View<KEYS, GLOW>) {
         let c = &self.config;
@@ -411,6 +562,7 @@ impl<const KEYS: usize, const GLOW: usize> Keyboard<KEYS, GLOW> {
             let full = c.curves[(cal.curve as usize).min(CURVES - 1)].travel_um.max(1) as u32;
             view.depth[k] = (self.engines[k].travel_um() as u32 * 255 / full).min(255) as u8;
         }
+        self.mark(view);
         (view.held, view.tapped) = (self.reported, self.tapped);
         self.tapped = [false; KEYS];
         if self.streaming {

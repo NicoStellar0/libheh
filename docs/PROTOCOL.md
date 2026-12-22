@@ -87,6 +87,9 @@ Changes act on RAM at once and are lost without `Save`. Zones: 0 per-key, 1 unde
 | 7 | Fx | slot | Lighting program. A read ends at its real length |
 | 8 | Paint | zone | Red, green and blue per LED |
 | 9 | Names | 0 | 20 bytes per profile: UTF-8, padded with zeros |
+| 10 | Pad | profile | One [controller input](#controller) per key |
+| 11 | PadOptions | profile | [PadOptions](#controller) |
+| 12 | Indicators | 0 | [Indicator](#indicator) per state |
 
 Writes start and end on whole records, except for curves (they arrive in three packets) and
 programs. Check a curve on `Save` and before using it.
@@ -126,7 +129,8 @@ Controller ids are only displayed: 1 STM32F4, 2 STM32F7, 3 STM32H7, 4 STM32G4, 5
 Feature bits: 0 rapid trigger, 1 continuous rapid trigger, 2 SOCD, 3 dynamic keystrokes,
 4 tap or hold, 5 toggle, 6 macros, 7 n-key rollover, 8 temperature compensation, 9 own
 effects, 10 LED streaming, 11 bootloader command, 12 switch curves, 13 key on release,
-14 key groups, 15 repeating macros, 16 painted lights, 17 profile names, 18 firmware updates.
+14 key groups, 15 repeating macros, 16 painted lights, 17 profile names, 18 firmware updates,
+19 controller, 20 indicators, 21 mouse keys, 22 the keycodes `0002`, `010C`–`011B` and `6000`.
 
 ### Settings
 
@@ -193,6 +197,26 @@ of travel. 0 is the signal at rest, 65535 at the bottom. The values never fall.
 10 bytes: on, effect, brightness, speed, two colours as hue, saturation, value. Effect ids from
 `0xF0` select an own effect, `0xEF` shows the Paint blob at the set brightness.
 
+### Controller
+
+One byte per key: 0 nothing, 1 A, 2 B, 3 X, 4 Y, 5–8 D-pad up, down, left, right, 9 start, 10 back,
+11 home, 12 left stick pressed, 13 right stick pressed, 14 left bumper, 15 right bumper, 16–19 left
+stick up, down, left, right, 20–23 the same for the right one, 24 left trigger, 25 right trigger.
+
+PadOptions, 12 bytes: on, typing (0 keys without an input, 1 all keys, 2 none), the deeper of two
+opposing directions wins (0 = their difference counts), full reach on diagonals, then 4 points of
+travel and output, 0–255 each. The travel of the points has to rise. Before the first point the
+output is 0, after the last one it stays.
+
+A computer looks for controllers only when a keyboard connects. One that has to add or remove its
+controller interface restarts by itself after `Save`.
+
+### Indicator
+
+8 bytes: on, red, green, blue, 4 keys (`0xFF` = none). In this order: num lock, caps lock, scroll
+lock, compose, kana, win keys locked, macro running, layer. The last one has no keys: while another
+layer is open it lights those that do something there.
+
 ### Descriptor
 
 ```
@@ -244,13 +268,16 @@ The header protects against accidents, not against malicious files: nothing is s
 | --- | --- |
 | `0000` | Nothing |
 | `0001` | Transparent, use the layer below |
+| `0002` | Esc, or ` with shift or win |
 | `0004`–`00E7` | HID keyboard usage |
-| `0100`–`010B` | Media, see [`keycode.rs`](../crates/heh-protocol/src/keycode.rs) |
+| `0100`–`011B` | Media, see [`keycode.rs`](../crates/heh-protocol/src/keycode.rs) |
+| `0120`–`012C` | Mouse: left, right, middle, back, forward, wheel up, down, left, right, pointer up, down, left, right |
 | `0300` + op × 16 + layer | 0 while held, 1 toggle, 2 go to, 3 default, 4 next key only |
 | `0400` + n | Macro |
-| `0500`– | Keyboard control: bootloader, profiles, lights |
+| `0500`– | Keyboard control: bootloader, profiles, lights, `0530` controller on or off |
 | `2000` + modifiers × 256 + usage | Tap for the key, hold for ctrl 1, shift 2, alt 4, win 8, right side 16 |
 | `4000` + layer × 256 + usage | Tap for the key, hold for the layer |
+| `6000` + modifiers × 256 + usage | Both together, such as ctrl and C |
 
 ## Compatibility
 

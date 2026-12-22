@@ -22,6 +22,11 @@ struct File {
     actuation: Vec<Vec<u8>>,
     advanced: Vec<Vec<u8>>,
     macros: Vec<Vec<Vec<u8>>>,
+    /// Missing in files from older versions.
+    #[serde(default)]
+    pad: Vec<Vec<u8>>,
+    #[serde(default)]
+    pad_options: Option<Vec<u8>>,
 }
 
 const WIN_LOCK_HELP: &str = "To switch this while playing, assign \"Win lock\" to a key on the Keys page.";
@@ -51,6 +56,8 @@ fn export(board: &str, p: &Profile) -> String {
         actuation: pack(&p.actuation),
         advanced: pack(&p.advanced),
         macros: p.macros.iter().map(|m| pack(m)).collect(),
+        pad: pack(&p.pad),
+        pad_options: p.pad_options.and_then(|o| pack(&[o]).pop()),
     };
     serde_json::to_string(&file).unwrap_or_default()
 }
@@ -69,9 +76,14 @@ fn import(text: &str, board: &str, like: &Profile) -> Result<Profile, String> {
             actuation: unpack(&file.actuation)?,
             advanced: unpack(&file.advanced)?,
             macros: file.macros.iter().map(|m| unpack(m)).collect::<Option<_>>()?,
+            pad: unpack(&file.pad)?,
+            pad_options: match &file.pad_options {
+                Some(o) => Some(unpack(std::slice::from_ref(o))?.pop()?),
+                None => None,
+            },
         })
     };
-    let p = read().ok_or("The profile file is damaged.")?;
+    let mut p = read().ok_or("The profile file is damaged.")?;
     let sizes = |p: &Profile| {
         (
             p.keymap.iter().map(Vec::len).collect::<Vec<_>>(),
@@ -82,6 +94,9 @@ fn import(text: &str, board: &str, like: &Profile) -> Result<Profile, String> {
     };
     if sizes(&p) != sizes(like) {
         return Err("The profile has a different number of keys or layers than this keyboard.".into());
+    }
+    if p.pad.len() != like.pad.len() || like.pad_options.is_none() {
+        (p.pad, p.pad_options) = (Vec::new(), None);
     }
     Ok(p)
 }
@@ -330,6 +345,8 @@ mod tests {
             actuation: vec![Actuation::default(); 3],
             advanced: vec![AdvancedKey { layer: 0, key: 1, kind: AdvancedKind::Toggle { code: 4, term_ms: 9 } }],
             macros: vec![vec![MacroStep::Tap(4), MacroStep::End]],
+            pad: vec![PadInput::A, PadInput::None, PadInput::LeftTrigger],
+            pad_options: Some(PadOptions::default()),
         }
     }
 

@@ -321,3 +321,150 @@ fn lights_react_and_go_out() {
     k.look(&mut view);
     assert_eq!(lights.draw(0.016, &view, &mut keys, &mut glow), [false; 2]);
 }
+
+fn drawn(k: &mut Heh87) -> [[u8; 3]; KEYS] {
+    let mut lights = Lights::new(heh87::board(Mcu::Stm32F7, [1, 0, 0], 8, 1));
+    let (mut keys, mut glow) = ([[0; 3]; KEYS], [[0; 3]; heh87::GLOW]);
+    let mut view = View::default();
+    k.look(&mut view);
+    lights.draw(0.016, &view, &mut keys, &mut glow);
+    keys
+}
+
+#[test]
+fn indicators_show_what_is_on() {
+    let mut k = calibrated();
+    for zone in [Zone::PerKey, Zone::Underglow] {
+        k.set_lighting(zone, Lighting { on: false, ..Default::default() }).unwrap();
+    }
+    let mut hand = Hand::new();
+    hand.run(&mut k, 5);
+    let lit = |k: &mut Heh87| (0..KEYS).filter(|i| drawn(k)[*i] != [0; 3]).collect::<Vec<_>>();
+    assert!(lit(&mut k).is_empty());
+    let caps = 80; // full-width Caps Lock
+    k.host_leds(0b010);
+    assert_eq!(lit(&mut k), [caps]);
+    // The kind, not a place in a list, decides.
+    k.host_leds(0b100);
+    assert_eq!(lit(&mut k).len(), 1);
+    assert_ne!(lit(&mut k), [caps]);
+    k.host_leds(0);
+    k.set_settings(Settings { win_lock: true, ..k.settings() }).unwrap();
+    assert_eq!(lit(&mut k), [22]);
+    k.write_blob(Blob::Indicators, 0, 5 * 8, &[1, 0, 255, 0, 16, 17, 255, 255]).unwrap();
+    assert_eq!(lit(&mut k), [16, 17]);
+    assert!(drawn(&mut k)[16][1] > 50 && drawn(&mut k)[16][0] == 0);
+    k.write_blob(Blob::Indicators, 0, 5 * 8, &[0, 0, 255, 0, 16, 17, 255, 255]).unwrap();
+    assert!(lit(&mut k).is_empty());
+    assert_eq!(k.write_blob(Blob::Indicators, 0, 0, &[1, 0, 0, 0, 97, 255, 255, 255]), Err(Status::Invalid));
+
+    // While Fn is held, its keys are all there is to see.
+    k.set_lighting(Zone::PerKey, Lighting::default()).unwrap();
+    hand.press(65, SPAN);
+    hand.run(&mut k, 5);
+    let fn_keys: Vec<_> = heh87::KEYMAP[1].iter().enumerate().filter(|(_, c)| c.0 > 1).map(|(i, _)| i).collect();
+    assert!(lit(&mut k).iter().all(|i| fn_keys.contains(i)));
+    assert!(lit(&mut k).len() > 15);
+}
+
+fn set_pad(k: &mut Heh87, options: PadOptions, keys: &[(usize, PadInput)]) {
+    let mut data = [0; PadOptions::SIZE];
+    options.write(&mut Writer::new(&mut data));
+    k.write_blob(Blob::PadOptions, 0, 0, &data).unwrap();
+    keys.iter().for_each(|(key, input)| k.write_blob(Blob::Pad, 0, *key, &[*input as u8]).unwrap());
+}
+
+#[test]
+fn keys_become_a_controller() {
+    let mut k = calibrated();
+    let on = PadOptions { on: true, ..Default::default() };
+    set_pad(&mut k, on, &[(16, PadInput::LeftStickLeft), (17, PadInput::A)]);
+    let mut hand = Hand::new();
+    hand.run(&mut k, 5);
+    while k.next_pad().is_some() {}
+    assert_eq!(drain(&mut k), [[0u8; 0]; 0]);
+    let x = |r: [u8; 20]| i16::from_le_bytes([r[6], r[7]]) as i32;
+    let last = |k: &mut Heh87| {
+        while !k.pad_due() {
+            k.frame(&[REST; KEYS], |_| {});
+        }
+        let report = k.next_pad().expect("a new report");
+        assert!(!k.pad_due() && k.next_pad().is_none());
+        report
+    };
+    hand.press(16, SPAN / 10);
+    hand.run(&mut k, 5);
+    let some = x(last(&mut k));
+    hand.press(16, SPAN);
+    hand.press(17, SPAN);
+    hand.press(18, SPAN); // D, not on the controller
+    hand.run(&mut k, 5);
+    let full = last(&mut k);
+    assert!(-20_000 < some && some < -2_000, "{some}");
+    assert_eq!((x(full), full[3]), (-32767, 0x10));
+    assert_eq!(drain(&mut k), [[7]], "only keys without a place on it type");
+
+    let typed = |k: &mut Heh87, hand: &mut Hand, typing| {
+        set_pad(k, PadOptions { typing, ..on }, &[]);
+        [16, 17, 18].iter().for_each(|key| hand.press(*key, 0));
+        hand.run(k, 5);
+        [16, 17, 18].iter().for_each(|key| hand.press(*key, SPAN));
+        hand.run(k, 5);
+        drain(k).pop().unwrap_or_default()
+    };
+    assert_eq!(typed(&mut k, &mut hand, PadTyping::All), [4, 7, 22]);
+    assert_eq!(typed(&mut k, &mut hand, PadTyping::Nothing), [0u8; 0]);
+    // Off again: the stick goes back, the keys type. D waits for a new press.
+    set_pad(&mut k, PadOptions { on: false, ..on }, &[]);
+    hand.run(&mut k, 5);
+    assert_eq!((x(last(&mut k)), drain(&mut k).pop().unwrap()), (0, vec![4, 22]));
+}
+
+#[test]
+fn a_controller_that_comes_or_goes_needs_a_restart() {
+    let mut chip = Chip::new();
+    let k = std::cell::RefCell::new(calibrated());
+    let mut save = |k: &std::cell::RefCell<Heh87>| {
+        while k.borrow_mut().save() == Err(Status::Busy) {
+            heh_keyboard::storage::work(&mut chip, k);
+        }
+        let mut hand = Hand::new();
+        hand.run(&mut k.borrow_mut(), 600);
+        k.borrow_mut().take_action() == Action::Reboot
+    };
+    k.borrow_mut().exposes_controller(false);
+    assert!(!save(&k));
+    set_pad(&mut k.borrow_mut(), PadOptions { on: true, ..Default::default() }, &[]);
+    assert!(save(&k));
+    k.borrow_mut().exposes_controller(true);
+    assert!(!save(&k));
+    // A key that can switch it on is reason enough to keep it.
+    set_pad(&mut k.borrow_mut(), PadOptions::default(), &[]);
+    let code = keycode::system::CONTROLLER.to_le_bytes();
+    k.borrow_mut().write_blob(Blob::Keymap, 0x21, 0, &code).unwrap();
+    assert!(!save(&k));
+    k.borrow_mut().write_blob(Blob::Keymap, 0x21, 0, &[0, 0]).unwrap();
+    assert!(save(&k));
+}
+
+#[test]
+fn keys_become_a_mouse() {
+    let mut k = calibrated();
+    for (key, code) in [(16, keycode::mouse::RIGHT), (17, keycode::mouse::BUTTON)] {
+        k.write_blob(Blob::Keymap, 0, 2 * key, &code.to_le_bytes()).unwrap();
+    }
+    let mut hand = Hand::new();
+    hand.run(&mut k, 5);
+    assert!(!k.mouse_due());
+    hand.press(16, SPAN);
+    hand.press(17, SPAN);
+    let (mut x, mut buttons) = (0, 0);
+    for _ in 0..200 {
+        hand.run(&mut k, 1);
+        while let Some(r) = k.next_mouse() {
+            (x, buttons) = (x + r.x as i32, r.buttons);
+        }
+    }
+    assert!((50..150).contains(&x) && buttons == 1, "{x} {buttons}");
+    assert_eq!(drain(&mut k), [[0u8; 0]; 0]);
+}

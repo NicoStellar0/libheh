@@ -349,3 +349,26 @@ fn groups_limit_each_other() {
     let changes = seen.windows(2).filter(|w| w[0] != w[1]).count();
     assert_eq!(changes, 3, "every 30 ms");
 }
+
+#[test]
+fn escape_is_a_backtick_next_to_shift() {
+    let mut r = Rig::new();
+    r.map[0][3] = keycode::GRAVE_ESC;
+    r.map[0][4] = SHIFT;
+    r.down(3).up(3).down(4).down(3);
+    // Shift may go first: what was pressed is what is released.
+    r.up(4).up(3);
+    assert_eq!(r.log(), "+29 -29 +e1 +35 -e1 -35");
+}
+
+#[test]
+fn shortcuts_wrap_their_key() {
+    let mut r = Rig::new();
+    r.map[0][3] = keycode::shortcut(1 | 2, C as u8);
+    r.map[0][4] = 0xE0;
+    r.down(3).up(3);
+    assert_eq!(r.log(), "+e0 +e1 +6 -6 -e0 -e1");
+    // A Ctrl that is held anyway stays.
+    r.down(4).down(3).up(3).up(4);
+    assert_eq!(r.log(), "+e0 +e1 +6 -6 -e1 -e0");
+}

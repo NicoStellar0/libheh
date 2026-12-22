@@ -223,11 +223,9 @@ fn DMA2_STREAM4() {
     }
     let due = Lock.with(|k| {
         k.frame(&keys, |_| {});
-        k.report_due()
+        usb::Due { keys: k.report_due(), mouse: k.mouse_due(), pad: k.pad_due() }
     });
-    if due {
-        usb::report();
-    }
+    usb::report(due);
     SCANS.store(SCANS.load(Relaxed).wrapping_add(1), Relaxed);
     let took = DWT::cycle_count().wrapping_sub(began);
     SCAN_CYCLES.store(took, Relaxed);

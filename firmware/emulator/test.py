@@ -18,7 +18,7 @@ from board import FLASH, FLASH_SIZE, ROOT, TIM8, Board, Broken, Chip, need
 
 BUILT = ROOT / 'firmware/target/thumbv7em-none-eabihf/release'
 APP = 0x10000
-KEYBOARD, MEDIA, PAGE, PAGE_OUT = 1, 2, 3, 1
+KEYBOARD, MEDIA, PAGE, MOUSE, PAD, PAGE_OUT, PAD_OUT = 1, 2, 3, 4, 5, 1, 2
 REST, PRESSED = 2048, 3400
 CALIBRATED = 12_500
 SAVE, REVERT = 0x10, 0x11
@@ -166,13 +166,9 @@ class Computer:
 # Tests
 
 
-def test_descriptors():
-    c = Computer()
-    d = c.device
-    need(d[2:4] >= b'\x00\x02' and d[7] == 64 and d[4] == 0, 'device descriptor')
-    config, interfaces, endpoints = c.config, [], {}
-    need(config[4] == 3 and config[7] & 0x20 and config[8] * 2 == 500, 'configuration')
-    at = 0
+def interfaces_of(config):
+    """Interface classes, and packet size and interval of every endpoint."""
+    interfaces, endpoints, at = [], {}, 0
     while at < len(config):
         size, kind = config[at], config[at + 1]
         if kind == 4:
@@ -180,9 +176,23 @@ def test_descriptors():
         elif kind == 5:
             endpoints[config[at + 2]] = (config[at + 4] | config[at + 5] << 8, config[at + 6])
         at += size
-    need(interfaces == [b'\x03\x01\x01', b'\x03\x00\x00', b'\x03\x00\x00'], 'three HID interfaces, one for BIOSes')
+    need(config[4] == len(interfaces), 'number of interfaces')
+    return interfaces, endpoints
+
+
+HID = [b'\x03\x01\x01', b'\x03\x00\x00', b'\x03\x00\x00', b'\x03\x00\x00']
+
+
+def test_descriptors():
+    c = Computer()
+    d = c.device
+    need(d[2:4] >= b'\x00\x02' and d[7] == 64 and d[4] == 0, 'device descriptor')
+    config = c.config
+    interfaces, endpoints = interfaces_of(config)
+    need(config[7] & 0x20 and config[8] * 2 == 500, 'configuration')
+    need(interfaces == HID, 'four HID interfaces, one for BIOSes')
     need(endpoints[0x81] == (64, 1), 'keys are not polled every 125 us')
-    need(set(endpoints) == {0x80 | KEYBOARD, 0x80 | MEDIA, 0x80 | PAGE, PAGE_OUT}, 'other endpoints than expected')
+    need(set(endpoints) == {0x80 | KEYBOARD, 0x80 | MEDIA, 0x80 | PAGE, 0x80 | MOUSE, PAGE_OUT}, 'other endpoints than expected')
     for text in range(1, 4):
         s = c.usb.control(0x80, 6, 0x300 | text, 0x409, 255)
         need(s and len(s) == s[0] > 4, 'text')
@@ -259,7 +269,8 @@ def test_many_keys():
             down = more
         need(down == {keymap[key] for key in keys}, 'not every key arrives')
         most.append(c.value('SCAN_CYCLES_MAX'))
-        need((c.value('SCANS_SKIPPED') > 0) == (keys == plain), 'pauses only when it takes too long')
+        need((c.value('SCANS_SKIPPED') > 0) == (keys == plain),
+             f'{c.value("SCANS_SKIPPED")} pauses with {len(keys)} keys and {most[-1]} instructions')
         for key in keys:
             c.board.set(key, REST)
         while (more := c.down(20)) is not None:
@@ -281,6 +292,89 @@ def test_boot_protocol():
     need(c.usb.control(0x21, 0x0A, 0, 0) is not None, 'idle')
     c.usb.enumerate()
     need(c.usb.control(0xA1, 3, 0, 0, 1) == b'\x01', 'a reset brings back the report protocol')
+
+
+def test_mouse():
+    c = Computer()
+    c.ask(4, struct.pack('<BBHHH', 1, 0, 0, 0x12C, 0x121))  # right, and the right button
+    c.calibrate()
+    c.board.set(0, PRESSED)
+    first = c.usb.read(MOUSE)
+    need(first and len(first) == 5 and first[0] == 0 and 0 < first[1] < 5, 'the pointer does not move')
+    way = 0
+    for _ in range(100):
+        way += (c.usb.read(MOUSE) or bytes(5))[1]
+    need(way >= 100, 'it stops')
+    c.board.set(0, REST)
+    while c.usb.read(MOUSE) is not None:
+        pass
+    c.board.set(1, PRESSED)
+    need(c.usb.read(MOUSE) == bytes([2, 0, 0, 0, 0]), 'no button')
+    c.board.set(1, REST)
+    need(c.usb.read(MOUSE) == bytes(5), 'the button hangs')
+    need(c.report(10) is None, 'it types as well')
+
+
+def test_controller():
+    """It appears after saving, and with what Windows and Linux look for."""
+    c = Computer()
+    c.ask(4, struct.pack('<BBH', 10, 0, 0) + bytes([1, 18, 24]))  # A, left stick to the left, left trigger
+    c.ask(4, struct.pack('<BBH', 11, 0, 0) + bytes([1, 0, 1, 0, 10, 30, 90, 100, 170, 180, 240, 255]))
+    c.ask(SAVE)
+    c.ask(1)  # the page still gets its answer
+    c.until_restart(20_000)
+    c.restart()
+    interfaces, endpoints = interfaces_of(c.config)
+    need(interfaces == HID + [b'\xff\x5d\x01'], 'no Xbox interface')
+    need(endpoints[0x80 | PAD] == (32, 1) and endpoints[PAD_OUT][0] == 32, 'its endpoints')
+    extra = c.config[c.config.index(b'\xff\x5d\x01') + 4:]
+    need(extra[:2] == b'\x10\x21' and extra[6:8] == bytes([0x80 | PAD, 20]) and extra[12] == PAD_OUT, 'its descriptor')
+    # Windows finds the request for its own descriptor in the BOS.
+    bos = c.usb.control(0x80, 6, 0x0F00, 0, 255)
+    at = bos.index(bytes.fromhex('df60ddd88945c74c9cd2659d9e648a9f'))
+    length, ask = struct.unpack('<HB', bos[at + 20:at + 23])
+    windows = c.usb.control(0xC0, ask, 0, 7, length)
+    need(len(windows) == length and b'XUSB20\0\0' in windows, 'Windows will not know it')
+    need(struct.unpack('<HHBB', windows[18:24]) == (8, 2, 4, 0), 'for another interface')
+
+    c.calibrate()
+    while c.usb.read(PAD, 40):
+        pass
+    c.usb.write(PAD_OUT, bytes([0, 8, 0, 255, 255, 0, 0, 0]))  # rumble
+    c.board.set(0, PRESSED)
+    c.board.set(1, PRESSED)
+    c.board.set(2, PRESSED)
+    last = None
+    while packet := c.usb.read(PAD, 40):
+        last = packet
+    need(last and len(last) == 20 and last[:2] == bytes([0, 20]), 'length of a report')
+    buttons, left, right, x, y = struct.unpack('<HBBhh', last[2:10])
+    need((buttons, left, right, x, y) == (0x1000, 255, 0, -32767, 0), f'report {last.hex()}')
+    need(c.report(10) is None, 'its keys type as well')
+    c.board.set(3, PRESSED)
+    need(c.down(), 'the other keys do not')
+    # And away again.
+    c.ask(4, struct.pack('<BBH', 11, 0, 0) + bytes([0, 0, 1, 0, 10, 30, 90, 100, 170, 180, 240, 255]))
+    c.ask(SAVE)
+    c.until_restart(20_000)
+    c.restart()
+    need(interfaces_of(c.config)[0] == HID, 'it stays')
+
+
+def test_lock_lights():
+    c = Computer()
+    b = c.board
+    for zone in (0, 1):
+        c.ask(9, bytes([zone, 0, 0, 255, 128, 0, 0, 255, 0, 0, 255]))
+    b.frames(400)
+    need(not b.pin('PE0'), 'the LEDs are off')
+    need(c.usb.control(0x21, 9, 0x200, 0, b'\x02') is not None, 'Caps Lock light')
+    b.frames(400)
+    lit = [n for n, led in enumerate(b.pictures[-1][0] + b.pictures[-1][1]) if any(led)]
+    need(b.pin('PE0') and lit == [80], f'LEDs {lit} instead of Caps Lock')
+    c.usb.control(0x21, 9, 0x200, 0, b'\0')
+    b.frames(400)
+    need(not b.pin('PE0'), 'it stays on')
 
 
 def test_settings_survive():

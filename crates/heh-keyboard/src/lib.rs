@@ -20,9 +20,12 @@ mod update;
 
 pub use board::{Board, ADVANCED, CURVES, FX_MAX, FX_SLOTS, LAYERS, MACROS, PROFILES};
 pub use config::{Code, Config, Fx, Profile, Rgb};
+pub use heh_core::{MOUSE_REPORT, PAD_REPORT};
 pub use keyboard::Keyboard;
 pub use lights::{Lights, View};
-pub use report::{Report, BOOT_REPORT, KEY_REPORT, KEY_REPORT_DESCRIPTOR, MEDIA_REPORT_DESCRIPTOR};
+pub use report::{
+    Report, BOOT_REPORT, KEY_REPORT, KEY_REPORT_DESCRIPTOR, MEDIA_REPORT_DESCRIPTOR, MOUSE_REPORT_DESCRIPTOR,
+};
 
 /// Compiles the examples in the firmware guide.
 #[cfg(doctest)]
