@@ -1,11 +1,18 @@
-# HEH web driver
+# libheh
 
-A browser configurator for Hall-effect keyboards, written in Rust. It connects
-over WebHID, so there is nothing to install. Any keyboard can use it: the
-firmware describes the board, and the page shows what is there and nothing else.
+Everything a Hall-effect keyboard needs, in Rust:
 
-The first board is the [HEH87](../README.md) in this repository. Without a
-keyboard, open the demo: it runs the firmware libraries against a simulated HEH87.
+- **Libraries** for the firmware: sensor signal to key press, rapid trigger, opposing keys,
+  layers, macros, controller, lights, settings, updates. They are `no_std` and need no allocator
+  and no operating system.
+- **A complete firmware** built from them, for the HEH87 with its STM32F723.
+- **A page** that sets it all up over WebHID, with nothing to install. The firmware describes the
+  board, and the page shows what is there and nothing else.
+
+![Key behaviour: every option with a picture of what it does](docs/images/behaviour.png)
+
+Try the page without a keyboard: the demo on <https://heh87.vercel.app> runs the firmware
+libraries against a simulated HEH87.
 
 ## What it does
 
@@ -33,11 +40,20 @@ keyboard, open the demo: it runs the firmware libraries against a simulated HEH8
 - 1, 2, 4 and 8 kHz polling, n-key rollover, layouts: all as far as the firmware
   offers them.
 
+![Lighting effects, drawn by the code that runs in the keyboard](docs/images/lighting.png)
+
+## Use it for your keyboard
+
+[Add it to your firmware](docs/FIRMWARE.md) explains it step by step. CI builds the libraries for
+Cortex-M0+ (RP2040), M4F and M7 (STM32, AT32, GD32), M33 (RP2350) and RISC-V. You write the
+drivers for sensors, flash, USB and LEDs, or implement [the protocol](docs/PROTOCOL.md) in another
+language. The [firmware of the HEH87](firmware) is the worked example.
+
 ## State of the project
 
-- The web app and the libraries work and are tested against the simulator. They
+- The page and the libraries work and are tested against the simulator. They
   have **not been tried on a physical keyboard yet**.
-- The [firmware of the HEH87](../firmware) is written and passes its tests in an
+- The [firmware of the HEH87](firmware) is written and passes its tests in an
   emulated STM32F723. The board itself does not exist yet.
 - 12 of the 17 listed switches use flux values that their maker publishes, most of
   them measured on a 1.2 mm PCB. The others use a typical curve until somebody
@@ -46,7 +62,7 @@ keyboard, open the demo: it runs the firmware libraries against a simulated HEH8
 WebHID exists in Chromium browsers (Chrome, Edge, Opera). In Firefox and Safari
 only the demo works.
 
-## Run it
+## Run the page
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -55,7 +71,7 @@ rustup target add wasm32-unknown-unknown
 cargo install trunk --locked
 ```
 ```bash
-cd webdriver/crates/heh-web && trunk serve --open
+cd crates/heh-web && trunk serve --open
 ```
 
 Linux hides HID devices from the browser at first. To allow yours, put this in
@@ -77,6 +93,8 @@ KERNEL=="hidraw*", ATTRS{idVendor}=="1234", TAG+="uaccess"
 | `crates/heh-sim` | Simulated HEH87 | demo and tests |
 | `crates/heh-client` | Host side of the protocol | browser |
 | `crates/heh-web` | The page | browser |
+| `firmware` | Firmware, boot loader and emulator of the HEH87, a workspace of its own | keyboard |
+| `switches` | The switch list | browser |
 | `e2e` | Browser tests, with a fake USB keyboard | CI |
 
 - [Add it to your firmware](docs/FIRMWARE.md)

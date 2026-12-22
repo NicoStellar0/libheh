@@ -4,7 +4,7 @@ use heh_keyboard::{heh87, KEY_REPORT, KEY_REPORT_DESCRIPTOR, MEDIA_REPORT_DESCRI
 
 #[test]
 fn sensors_match_the_schematic() {
-    let csv = include_str!("../../../../docs/HEH87_hall_mux_map.csv");
+    let csv = include_str!("../../../firmware/hall_mux_map.csv");
     let rows: Vec<Vec<&str>> = csv.lines().skip(1).map(|l| l.split(',').collect()).collect();
     assert_eq!(rows.len(), heh87::KEYS);
     for (k, row) in rows.iter().enumerate() {

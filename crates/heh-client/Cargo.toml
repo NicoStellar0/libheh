@@ -9,7 +9,6 @@ description = "Typed, retrying client for the keyboard protocol, independent of 
 [dependencies]
 heh-protocol.workspace = true
 heh-fx = { workspace = true, features = ["compiler"] }
-futures = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 heh-keyboard.workspace = true

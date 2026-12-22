@@ -1,5 +1,5 @@
-//! The HEH87: positions from `02_LAYOUT_COORDS.json`, wiring from
-//! `docs/HEH87_hall_mux_map.csv`. The tests compare both.
+//! The HEH87: positions from `firmware/key_positions.json`, wiring from
+//! `firmware/hall_mux_map.csv`. The tests compare both.
 
 use crate::board::*;
 use crate::config::Code;

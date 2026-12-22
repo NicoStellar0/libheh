@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the page on Vercel. The versions match .github/workflows/webdriver-publish.yml.
+# Builds the page on Vercel. The versions match .github/workflows/publish.yml.
 set -eu
 root=$(cd "$(dirname "$0")" && pwd)
 tools=$root/target/tools

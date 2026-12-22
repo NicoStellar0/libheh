@@ -321,7 +321,7 @@ fn Editor(zone: Signal<Zone>) -> impl IntoView {
                     <dt>"wave  tri  noise  hash  mix  smoothstep"</dt><dd>"Shapes and randomness."</dd>
                 </dl>
                 <p>
-                    <a href=format!("{REPOSITORY}/blob/HEAD/webdriver/docs/EFFECTS.md") target="_blank" rel="noopener">
+                    <a href=format!("{REPOSITORY}/blob/HEAD/docs/EFFECTS.md") target="_blank" rel="noopener">
                         "Full language guide, and how to publish your effect"
                     </a>
                 </p>

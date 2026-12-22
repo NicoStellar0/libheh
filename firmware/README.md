@@ -1,7 +1,7 @@
 # HEH87 firmware
 
 Firmware and boot loader for the HEH87 with its STM32F723VET6. Everything a
-keyboard does comes from the libraries in [`webdriver/`](../webdriver), which the demo
+keyboard does comes from the libraries in [`crates/`](../crates), which the demo
 page runs too. This folder adds what is special about the board: its clocks, pins,
 sensors, LEDs, flash chip and USB.
 
@@ -60,7 +60,7 @@ cargo install cargo-binutils && rustup component add llvm-tools
 cargo objcopy --release --bin heh87-firmware -- -O binary firmware.bin
 ```
 ```bash
-cd ../webdriver && cargo run -p heh-protocol --example image -- HEH87 0.1.0 ../firmware/firmware.bin ../firmware/firmware.heh
+cd .. && cargo run -p heh-protocol --example image -- HEH87 0.1.0 firmware/firmware.bin firmware/firmware.heh
 ```
 
 The keyboard installs it after a restart. That takes up to a minute. The boot
@@ -80,7 +80,7 @@ cargo build --release && venv/bin/python emulator/test.py
 
 The emulator runs the two finished binaries on a Cortex-M7 and imitates the parts
 around it. It takes the wiring of the sensors from
-[the table of the PCB](../docs/HEH87_hall_mux_map.csv) and stops at anything that would not work on a
+[the table of the PCB](hall_mux_map.csv) and stops at anything that would not work on a
 real chip, such as a clock out of its range or a write to flash that is not erased.
 
 ## What is where
@@ -91,6 +91,7 @@ real chip, such as a clock out of its range or a write to flash that is not eras
 | `loader` | The boot loader, first 64 KB of flash |
 | `board` | What both need, and tables that can be tested on a computer |
 | `emulator` | The board in software, and the tests |
+| `*.csv`, `*.json` | Sensor wiring and key positions from the PCB, which the tests compare with |
 
 ## The first board
 

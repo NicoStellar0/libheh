@@ -5,7 +5,7 @@ use heh_sim::*;
 /// The demo must stay in step with the PCB.
 #[test]
 fn geometry_matches_the_pcb() {
-    let text = include_str!("../../../../02_LAYOUT_COORDS.json");
+    let text = include_str!("../../../firmware/key_positions.json");
     let json: serde_json::Value = serde_json::from_str(text).unwrap();
     let shapes = heh87::SHAPES;
     for k in json["keys"].as_array().unwrap() {

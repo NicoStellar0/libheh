@@ -2,9 +2,9 @@ name: Firmware
 
 on:
   push:
-    paths: ["firmware/**", "webdriver/crates/**", "docs/HEH87_hall_mux_map.csv", ".github/workflows/firmware.yml"]
+    paths: ["firmware/**", "crates/**", ".github/workflows/firmware.yml"]
   pull_request:
-    paths: ["firmware/**", "webdriver/crates/**", "docs/HEH87_hall_mux_map.csv", ".github/workflows/firmware.yml"]
+    paths: ["firmware/**", "crates/**", ".github/workflows/firmware.yml"]
 
 permissions:
   contents: read

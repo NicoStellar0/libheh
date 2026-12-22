@@ -6,7 +6,7 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/NicoStellar0/HEH87"
+repository = "https://github.com/NicoStellar0/libheh"
 
 [workspace.dependencies]
 heh-protocol = { path = "crates/heh-protocol" }

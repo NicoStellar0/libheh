@@ -34,7 +34,7 @@ pub fn Landing() -> impl IntoView {
     let stick = Signal::derive(move || {
         app.profile.with(|p| p.keymap.first().map(|base| stick_table(base)).unwrap_or_default())
     });
-    let docs = |file: &str| format!("{REPOSITORY}/blob/HEAD/webdriver/docs/{file}");
+    let docs = |file: &str| format!("{REPOSITORY}/blob/HEAD/docs/{file}");
     view! {
         <div class="landing">
             <header>
@@ -123,7 +123,7 @@ pub fn Landing() -> impl IntoView {
                     <li><a href=docs("PROTOCOL.md") target="_blank" rel="noopener">"Read the protocol"</a></li>
                     <li><a href=docs("EFFECTS.md") target="_blank" rel="noopener">"Write a light effect"</a></li>
                     <li>
-                        <a href=format!("{REPOSITORY}/blob/HEAD/webdriver/CONTRIBUTING.md") target="_blank" rel="noopener">
+                        <a href=format!("{REPOSITORY}/blob/HEAD/CONTRIBUTING.md") target="_blank" rel="noopener">
                             {format!("Add a switch to the {} listed so far", switches::all().len())}
                         </a>
                     </li>

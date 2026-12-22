@@ -1,17 +1,11 @@
-name: Web driver
+name: Libraries and page
 
 on:
   push:
-    paths: ["webdriver/**", ".github/workflows/webdriver.yml"]
   pull_request:
-    paths: ["webdriver/**", ".github/workflows/webdriver.yml"]
 
 permissions:
   contents: read
-
-defaults:
-  run:
-    working-directory: webdriver
 
 jobs:
   libraries:
@@ -41,7 +35,7 @@ jobs:
       - name: Install Trunk
         run: curl -sSfL https://github.com/trunk-rs/trunk/releases/download/v0.22.3/trunk-x86_64-unknown-linux-gnu.tar.gz | sudo tar -xz -C /usr/local/bin
       - run: trunk build --release
-        working-directory: webdriver/crates/heh-web
+        working-directory: crates/heh-web
       - run: cargo build --locked -p heh-sim --example pipe
       - name: Install the browser
         run: npm install --no-save --prefix e2e playwright@1 && npx --prefix e2e playwright install --with-deps chromium
@@ -50,4 +44,4 @@ jobs:
         if: failure()
         with:
           name: screenshots
-          path: webdriver/e2e/shots
+          path: e2e/shots

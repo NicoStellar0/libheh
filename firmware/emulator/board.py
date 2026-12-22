@@ -94,7 +94,7 @@ class Board:
         self.flash, self.chip = flash, chip
         # Every sensor by multiplexer output and address, as the PCB has it.
         self.sensors, self.level = {}, {}
-        with open(ROOT / 'docs/HEH87_hall_mux_map.csv', newline='') as f:
+        with open(ROOT / 'firmware/hall_mux_map.csv', newline='') as f:
             for row in csv.DictReader(f):
                 pin, key = row['adc_pin'][:3], int(row['sensor'][1:]) - 1
                 address = int(row['address_A2A1A0']) if row['address_A2A1A0'].isdigit() else None

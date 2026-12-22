@@ -12,7 +12,7 @@ system, and know nothing about your controller:
 
 **Building a new keyboard?** Use `heh-keyboard`. It needs samples and time, and hands back reports
 and colours; you write the drivers. It takes about 60 KB of RAM and settings live in a serial flash
-chip. The [firmware of the HEH87](../../firmware) is one, on an STM32F723.
+chip. The [firmware of the HEH87](../firmware) is one, on an STM32F723.
 
 **Adding the page to firmware you already have**, or short of RAM? Take the smaller crates and
 follow the steps below, with `heh-keyboard` as the worked example.
@@ -25,9 +25,9 @@ None of this has run on a physical keyboard yet. Reports are welcome.
 
 ```toml
 [dependencies]
-heh-protocol = { git = "https://github.com/NicoStellar0/HEH87" }
-heh-core = { git = "https://github.com/NicoStellar0/HEH87" }
-heh-fx = { git = "https://github.com/NicoStellar0/HEH87", default-features = false }
+heh-protocol = { git = "https://github.com/NicoStellar0/libheh" }
+heh-core = { git = "https://github.com/NicoStellar0/libheh" }
+heh-fx = { git = "https://github.com/NicoStellar0/libheh", default-features = false }
 ```
 
 ## 1. Answer the page
@@ -205,7 +205,7 @@ same way: `Mouse` takes the mouse keycodes and gives back 5-byte reports for `MO
 `Pad` takes the depth of every key and gives back the 20 bytes that drivers for Xbox 360 controllers
 expect. That interface is not HID: class `FF`, subclass `5D`, protocol `01`. Offer it only while a
 profile uses it, because games change their hints as soon as a controller is there.
-[`usb.rs`](../../firmware/app/src/usb.rs) shows both.
+[`usb.rs`](../firmware/app/src/usb.rs) shows both.
 
 ## 4. Calibrate
 
