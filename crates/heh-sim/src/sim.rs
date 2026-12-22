@@ -170,11 +170,14 @@ impl VirtualBoard {
                 self.neighbours[k].iter().for_each(|(other, share)| near[*other] += down * share);
             }
         }
+        let travel = SWITCH_TRAVEL_UM as f64 / 1000.0;
+        let at = |z: f64| SIM_MAGNET.field(SIM_MAGNET.gap_mm + travel - z);
+        let (top, bottom) = (at(0.0), at(travel));
         for k in 0..KEYS {
             let s = &self.sensors[k];
-            let travel = SWITCH_TRAVEL_UM as f64 / 1000.0;
-            let at = |z: f64| SIM_MAGNET.field(SIM_MAGNET.gap_mm + travel - z);
-            let n = (at(self.position[k] / 1000.0) - at(0.0)) / (at(travel) - at(0.0)) + near[k];
+            // Most keys rest, and the field takes long to compute.
+            let own = if self.position[k] > 0.0 { (at(self.position[k] / 1000.0) - top) / (bottom - top) } else { 0.0 };
+            let n = own + near[k];
             let noise = (0..6).map(|_| random(&mut self.rng)).sum::<f64>() - 3.0;
             let v = s.rest + self.heat_drift + n * s.span + noise * s.noise * std::f64::consts::SQRT_2;
             self.raw[k] = v.clamp(0.0, 65535.0) as u16;

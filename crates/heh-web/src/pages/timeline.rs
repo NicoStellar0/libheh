@@ -2,7 +2,11 @@
 //! hand above, and below what this makes the computer see.
 
 use super::group;
-use crate::{keys, state::App};
+use crate::{
+    keys,
+    state::App,
+    ui::picture::{Lane, Lanes},
+};
 use heh_core::Event;
 use heh_protocol::*;
 use heh_sim::VirtualBoard;
@@ -55,6 +59,24 @@ type Move = (u32, usize, f32);
 
 fn script(scene: &Scene) -> (Vec<Move>, u32) {
     match scene.kind {
+        // Both halfway, then both at the bottom.
+        AdvancedKind::Socd { both_um: 1.., .. } => {
+            (vec![(40, 0, 0.75), (160, 1, 0.55), (420, 0, 1.0), (440, 1, 1.0), (680, 1, 0.0), (760, 0, 0.0)], 840)
+        }
+        // The weight moves from one key to the other and back.
+        AdvancedKind::Socd { mode: SocdMode::Deeper, .. } => (
+            vec![
+                (40, 0, 1.0),
+                (160, 1, 0.55),
+                (300, 1, 1.0),
+                (320, 0, 0.55),
+                (540, 0, 1.0),
+                (560, 1, 0.55),
+                (720, 1, 0.0),
+                (780, 0, 0.0),
+            ],
+            860,
+        ),
         AdvancedKind::Socd { .. } | AdvancedKind::Group { .. } => {
             let n = scene.cast.len() as u32;
             let mut moves = Vec::new();
@@ -80,7 +102,34 @@ fn script(scene: &Scene) -> (Vec<Move>, u32) {
     }
 }
 
+/// The order that tells the modes of pairs and groups apart.
+fn comparison(scene: &Scene) -> (Vec<Move>, u32) {
+    match scene.kind {
+        AdvancedKind::Socd { mode: SocdMode::Deeper, .. } => script(scene),
+        AdvancedKind::Socd { .. } => {
+            let (a, b) = ([(40, 0, 1.0), (160, 1, 1.0), (300, 1, 0.0), (420, 0, 0.0)], 480);
+            let other_way = a.map(|(t, key, z)| (t + b, 1 - key, z));
+            (a.into_iter().chain(other_way).collect(), 2 * b)
+        }
+        AdvancedKind::Group { .. } => {
+            let order = [(1, 0.6), (2, 1.0), (0, 0.8)];
+            let mut moves: Vec<Move> = Vec::new();
+            for (i, (key, depth)) in (0..).zip(order) {
+                moves.push((40 + i * 140, key, depth));
+                moves.push((820 - i * 140, key, 0.0));
+            }
+            moves.sort_by_key(|m| m.0);
+            (moves, 880)
+        }
+        _ => script(scene),
+    }
+}
+
 pub fn play(scene: &Scene) -> Option<Played> {
+    play_moves(scene, script(scene))
+}
+
+fn play_moves(scene: &Scene, (moves, length): (Vec<Move>, u32)) -> Option<Played> {
     let mut board = VirtualBoard::new();
     let mut write = |blob: Blob, offset: usize, record: &[u8]| board.write_blob(blob, 0, offset, record).ok();
     let mut record = [0; AdvancedKey::SIZE];
@@ -103,7 +152,6 @@ pub fn play(scene: &Scene) -> Option<Played> {
     AdvancedKey { layer: 0, key: STAGE[0], kind }.write(&mut Writer::new(&mut record));
     write(Blob::Advanced, 0, &record)?;
 
-    let (moves, length) = script(scene);
     let mut hands = vec![Vec::with_capacity(length as usize); scene.cast.len()];
     let mut sent: Vec<(u16, Vec<(u32, u32)>)> = Vec::new();
     for t in 0..length {
@@ -142,6 +190,35 @@ pub fn play(scene: &Scene) -> Option<Played> {
 /// The entry as it would be in the profile that is being edited.
 pub fn scene_in(app: App, a: &AdvancedKey) -> Option<Scene> {
     app.profile.with(|p| scene(a, p.keymap.first()?, &p.actuation))
+}
+
+/// A key that is both touched and sent gets one row.
+fn lanes(p: Played) -> Vec<Lane> {
+    let share = |t: u32| t as f32 / p.length.max(1) as f32;
+    let mut lanes: Vec<Lane> = p
+        .hands
+        .into_iter()
+        .map(|(name, z)| Lane { name, finger: z.into_iter().step_by(8).collect(), sent: Vec::new() })
+        .collect();
+    for (name, spans) in p.sent {
+        let sent = spans.into_iter().map(|(a, b)| (share(a), share(b))).collect();
+        match lanes.iter_mut().find(|l| l.name == name) {
+            Some(l) => l.sent = sent,
+            None => lanes.push(Lane { name, finger: Vec::new(), sent }),
+        }
+    }
+    lanes
+}
+
+/// A behaviour at a glance. With `compare` it shows how its mode differs from
+/// the others.
+#[component]
+pub fn Glance(#[prop(into)] scene: Signal<Option<Scene>>, #[prop(optional)] compare: bool) -> impl IntoView {
+    let lanes = Memo::new(move |_| {
+        let s = scene.get()?;
+        play_moves(&s, if compare { comparison(&s) } else { script(&s) }).map(lanes)
+    });
+    view! { <Lanes lanes=Signal::derive(move || lanes.get().unwrap_or_default()) /> }
 }
 
 #[component]
@@ -212,6 +289,26 @@ mod tests {
         assert_eq!(spans, [("A", 2), ("D", 1)]);
         let (a, d) = (&p.sent[0].1, &p.sent[1].1);
         assert!(a[0].1 <= d[0].0 && d[0].1 <= a[1].0 && a[1].1 < p.length);
+    }
+
+    #[test]
+    fn pictures_tell_the_modes_apart() {
+        let scene =
+            |kind, codes: &[u16]| Scene { cast: codes.iter().map(|c| (*c, Actuation::default())).collect(), kind };
+        let look = |s: Scene| lanes(play_moves(&s, comparison(&s)).unwrap());
+        let mut pairs: Vec<_> = (0..)
+            .map_while(SocdMode::from_u8)
+            .map(|mode| look(scene(AdvancedKind::Socd { partner: 1, mode, both_um: 0 }, &[4, 7])))
+            .collect();
+        let others = [1, 2, NONE, NONE, NONE];
+        pairs.extend(
+            (0..)
+                .map_while(GroupMode::from_u8)
+                .map(|mode| look(scene(AdvancedKind::Group { others, mode, turn_ms: 60 }, &[4, 22, 7]))),
+        );
+        for (i, a) in pairs.iter().enumerate() {
+            assert!(pairs[..i].iter().all(|b| a != b), "{i} looks like another");
+        }
     }
 
     #[test]

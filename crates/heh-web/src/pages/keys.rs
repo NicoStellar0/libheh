@@ -1,7 +1,11 @@
 use crate::{
     is_field, keys,
     state::{use_app, App},
-    ui::{keyboard::key_text, Keyboard, Segmented},
+    ui::{
+        keyboard::key_text,
+        picture::{CapRows, Choice},
+        Keyboard, Segmented,
+    },
 };
 use heh_protocol::keycode::{self, Keycode, LayerOp};
 use heh_protocol::KeyShape;
@@ -268,6 +272,27 @@ fn corner(order: &[KeyShape]) -> Option<(Vec<u8>, u8)> {
     (low.len() >= 3).then_some((low, *high.first()?))
 }
 
+/// Five letters of the upper and of the middle row, in the order of
+/// `keys::ALPHABETS`. Marked are those that are not where QWERTY has them.
+const HOME_ROWS: [&[&[(&str, bool)]]; 4] = [
+    &[
+        &[("Q", false), ("W", false), ("E", false), ("R", false), ("T", false)],
+        &[("A", false), ("S", false), ("D", false), ("F", false), ("G", false)],
+    ],
+    &[
+        &[("'", true), (",", true), (".", true), ("P", true), ("Y", true)],
+        &[("A", false), ("O", true), ("E", true), ("U", true), ("I", true)],
+    ],
+    &[
+        &[("Q", false), ("W", false), ("F", true), ("P", true), ("G", true)],
+        &[("A", false), ("R", true), ("S", true), ("T", true), ("D", true)],
+    ],
+    &[
+        &[("Q", false), ("W", false), ("F", true), ("P", true), ("B", true)],
+        &[("A", false), ("R", true), ("S", true), ("T", true), ("G", false)],
+    ],
+];
+
 /// Changes to many keys at once, all on layer 0.
 #[component]
 fn Sets() -> impl IntoView {
@@ -327,34 +352,32 @@ fn Sets() -> impl IntoView {
             <h2>"Many keys at once"</h2>
             <div class="presets">
                 <button type="button" class="entry" on:click=mac>
+                    <CapRows rows=&[&[("Ctrl", false), ("Win", false), ("Alt", false)], &[("Ctrl", false), ("Alt", true), ("Win", true)]] />
                     <b>"Swap Alt and Win"</b>
                     <span>"The order of a Mac keyboard. Once more puts them back."</span>
                 </button>
                 <button type="button" class="entry" on:click=arrows>
+                    <CapRows rows=&[&[("Enter", false), ("Up", true)], &[("Left", true), ("Down", true), ("Right", true)]] />
                     <b>"Arrows at the bottom right"</b>
                     <span>"Right Shift and the last three keys of the bottom row."</span>
                 </button>
                 <Show when=has_layers>
                     <button type="button" class="entry" on:click=layer_key>
+                        <CapRows rows=&[&[("R Shift", false)], &[("R Alt", false), ("Fn 1", true), ("R Ctrl", false)]] />
                         <b>"Put the layer key back"</b>
                         <span>"On the second to last key of the bottom row."</span>
                     </button>
                 </Show>
             </div>
-            <div class="tap-hold">
-                <span>"Letters as"</span>
+            <h3>"Letters as"</h3>
+            <div class="presets" role="radiogroup" aria-label="Letters as">
                 {keys::ALPHABETS
                     .iter()
-                    .map(|&a| {
+                    .zip(HOME_ROWS)
+                    .map(|(&a, rows)| {
+                        let chosen = Signal::derive(move || letters().iter().map(|l| l.1).eq(a.1));
                         view! {
-                            <button
-                                type="button"
-                                class="code"
-                                aria-pressed=move || letters().iter().map(|l| l.1).eq(a.1).to_string()
-                                on:click=move |_| write(a)
-                            >
-                                {a.0}
-                            </button>
+                            <Choice name=a.0 chosen choose=Callback::new(move |()| write(a))><CapRows rows /></Choice>
                         }
                     })
                     .collect_view()}

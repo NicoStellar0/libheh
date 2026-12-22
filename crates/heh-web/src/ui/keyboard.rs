@@ -173,7 +173,7 @@ struct Painter {
 }
 
 /// A screen shows low LED duty cycles far darker than an eye sees them.
-fn on_screen(c: [u8; 3]) -> String {
+pub fn on_screen(c: [u8; 3]) -> String {
     let [r, g, b] = c.map(|v| ((v as f32 / 255.0).powf(0.6) * 255.0) as u8);
     format!("rgb({r} {g} {b})")
 }

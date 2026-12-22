@@ -2,7 +2,7 @@ use super::{games::Games, paint::Paint};
 use crate::{
     config::REPOSITORY,
     state::use_app,
-    ui::{Keyboard, Range, Segmented, Toggle},
+    ui::{thumb::EffectButton, Keyboard, Range, Segmented, Toggle},
 };
 use heh_fx::{compile, BUILTIN, COMMUNITY};
 use heh_protocol::*;
@@ -94,14 +94,7 @@ fn Effects(zone: Signal<Zone>) -> impl IntoView {
     let app = use_app();
     let light = move || app.lighting.get()[zone.get() as usize];
     let send = Callback::new(move |()| app.send_lighting(zone.get_untracked()));
-    let choose = move |id: u8| app.show_effect(zone.get_untracked(), id);
-    let button = move |id: u8, name: String| {
-        view! {
-            <button type="button" class="code" aria-pressed=move || (light().effect == id).to_string() on:click=move |_| choose(id)>
-                {name}
-            </button>
-        }
-    };
+    let button = move |id: u8, name: String| view! { <EffectButton zone effect=id name /> };
     let list = move |reactive: bool| {
         BUILTIN
             .iter()
@@ -124,17 +117,17 @@ fn Effects(zone: Signal<Zone>) -> impl IntoView {
     let level = move |get: fn(&Lighting) -> u8| Signal::derive(move || (get(&light()) as f64 / 2.55).round());
     let to_byte = |v: f64| (v * 2.55).round() as u8;
     view! {
-        <div class="two">
+        <div class="lights">
             <div>
                 <h3>"Always moving"</h3>
-                <div class="codes">{move || list(false)}</div>
+                <div class="effects">{move || list(false)}</div>
                 <Show when=move || zone.get() == Zone::PerKey>
                     <h3>"Reacts to your typing"</h3>
-                    <div class="codes">{move || list(true)}</div>
+                    <div class="effects">{move || list(true)}</div>
                 </Show>
                 {move || {
                     let own = own();
-                    (!own.is_empty()).then(|| view! { <h3>"Yours"</h3><div class="codes">{own}</div> })
+                    (!own.is_empty()).then(|| view! { <h3>"Yours"</h3><div class="effects">{own}</div> })
                 }}
             </div>
             <div>

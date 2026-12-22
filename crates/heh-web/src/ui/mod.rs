@@ -1,5 +1,7 @@
 pub mod keyboard;
+pub mod picture;
 pub mod scope;
+pub mod thumb;
 pub mod widgets;
 
 pub use keyboard::Keyboard;

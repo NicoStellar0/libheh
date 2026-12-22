@@ -1,6 +1,11 @@
 use crate::{
     state::use_app,
-    ui::{keyboard::key_text, mm, Keyboard, Range, Scope, Toggle},
+    ui::{
+        keyboard::key_text,
+        mm,
+        picture::{Choice, TriggerPicture},
+        Keyboard, Range, Scope,
+    },
 };
 use heh_core::resolution_um;
 use heh_protocol::{Actuation as Act, Features};
@@ -67,6 +72,18 @@ pub fn Actuation() -> impl IntoView {
         let floor = precision()?.saturating_mul(4);
         (a.rapid_trigger && a.press_um.min(a.release_um) < floor).then_some(floor)
     };
+    let way = move |name, help, rapid: bool, continuous: bool| {
+        let chosen = move || {
+            act.get().is_some_and(|a| (a.rapid_trigger, a.rapid_trigger && a.continuous) == (rapid, continuous))
+        };
+        let choose = Callback::new(move |()| {
+            app.edit_actuation(|a| (a.rapid_trigger, a.continuous) = (rapid, continuous));
+            app.send_actuation();
+        });
+        view! {
+            <Choice name help chosen=Signal::derive(chosen) choose><TriggerPicture rapid continuous /></Choice>
+        }
+    };
     let rapid = move || act.get().is_some_and(|a| a.rapid_trigger);
     view! {
         <div class="tools">
@@ -127,15 +144,14 @@ pub fn Actuation() -> impl IntoView {
                         on_change=send
                     />
                     <Show when=move || app.has(Features::RAPID_TRIGGER)>
-                        <Toggle
-                            label="Rapid trigger"
-                            help="Release and press again on every change of direction instead of at a fixed depth."
-                            on=Signal::derive(rapid)
-                            set=Callback::new(move |on| {
-                                app.edit_actuation(|a| a.rapid_trigger = on);
-                                app.send_actuation();
-                            })
-                        />
+                        <h3>"When it counts"</h3>
+                        <div class="presets triple" role="radiogroup" aria-label="When it counts">
+                            {way("Fixed point", "Down past the point, and up past it again.", false, false)}
+                            {way("Rapid trigger", "Below the point, every change of direction counts.", true, false)}
+                            <Show when=move || app.has(Features::CONTINUOUS_RT)>
+                                {way("Continuous", "The same up to the top, once the point was reached.", true, true)}
+                            </Show>
+                        </div>
                         <Range
                             label="Press after moving down"
                             value=field(|a| a.press_um)
@@ -160,17 +176,6 @@ pub fn Actuation() -> impl IntoView {
                             on_input=Callback::new(move |v| app.edit_actuation(|a| a.release_um = um(v)))
                             on_change=send
                         />
-                        <Show when=move || app.has(Features::CONTINUOUS_RT) && rapid()>
-                            <Toggle
-                                label="Continuous"
-                                help="Stay in rapid trigger above the actuation point, until the key is fully released."
-                                on=Signal::derive(move || act.get().is_some_and(|a| a.continuous))
-                                set=Callback::new(move |on| {
-                                    app.edit_actuation(|a| a.continuous = on);
-                                    app.send_actuation();
-                                })
-                            />
-                        </Show>
                     </Show>
                 </div>
                 <div>

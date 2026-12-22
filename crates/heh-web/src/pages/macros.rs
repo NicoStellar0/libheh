@@ -1,7 +1,10 @@
 use crate::{
     is_field, keys,
     state::{now, use_app},
-    ui::{CodeSelect, Segmented},
+    ui::{
+        picture::{Choice, Lane, Lanes},
+        CodeSelect, Segmented,
+    },
 };
 use heh_protocol::{keycode, Features, MacroStep, MACRO_STEPS};
 use leptos::{ev, prelude::*};
@@ -202,20 +205,21 @@ pub fn Macros() -> impl IntoView {
             </div>
             <ol class="steps" inert=move || recording.get().is_some()>{rows}</ol>
             <Show when=move || { app.has(Features::MACRO_REPEAT) && count.get() > 0 && recording.get().is_none() }>
+                <h3>"Play it"</h3>
+                    <div class="presets" role="radiogroup" aria-label="Play it">
+                        {PLAY
+                            .iter()
+                            .enumerate()
+                            .map(|(i, &(name, finger, sent))| {
+                                let lane = |name: &str, finger, sent| Lane { name: name.into(), finger, sent };
+                                let rows = vec![lane("Key", touch(finger), Vec::new()), lane("Macro", Vec::new(), sent.to_vec())];
+                                let chosen = Signal::derive(move || repeat.get().map_or(0, |r| r.min(2) as usize + 1) == i);
+                                let choose = Callback::new(move |()| set_repeat(i.checked_sub(1).map(|r| r as u16)));
+                                view! { <Choice name chosen choose><Lanes lanes=Signal::stored(rows) /></Choice> }
+                            })
+                            .collect_view()}
+                    </div>
                 <div class="tools">
-                    <span>"Play it"</span>
-                    <Segmented
-                        label="Play it"
-                        options=Signal::derive(|| {
-                            ["Once", "While the key is held", "Until pressed again", "Several times"]
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, n)| (i as u8, n.to_string()))
-                                .collect()
-                        })
-                        value=Signal::derive(move || repeat.get().map_or(0, |r| r.min(2) as u8 + 1))
-                        set=Callback::new(move |v: u8| set_repeat(v.checked_sub(1).map(u16::from)))
-                    />
                     <Show when=move || repeat.get().is_some_and(|r| r > 1)>
                         <label class="ms">
                             <input
@@ -243,6 +247,20 @@ pub fn Macros() -> impl IntoView {
             </p>
         </section>
     }
+}
+
+type Spans = &'static [(f32, f32)];
+
+/// Name, when the key is down, and when the macro runs.
+const PLAY: [(&str, Spans, Spans); 4] = [
+    ("Once", &[(0.05, 0.6)], &[(0.07, 0.2)]),
+    ("While the key is held", &[(0.05, 0.6)], &[(0.07, 0.2), (0.24, 0.37), (0.41, 0.54)]),
+    ("Until pressed again", &[(0.05, 0.15), (0.75, 0.85)], &[(0.07, 0.2), (0.24, 0.37), (0.41, 0.54), (0.58, 0.71)]),
+    ("Several times", &[(0.05, 0.15)], &[(0.07, 0.2), (0.24, 0.37), (0.41, 0.54)]),
+];
+
+fn touch(spans: Spans) -> Vec<f32> {
+    (0..100).map(|t| t as f32 / 100.0).map(|t| spans.iter().any(|s| s.0 <= t && t < s.1) as u8 as f32).collect()
 }
 
 fn ends(step: &MacroStep) -> bool {

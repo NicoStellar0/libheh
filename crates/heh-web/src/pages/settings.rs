@@ -1,7 +1,10 @@
 use super::{share::Share, update::Update};
 use crate::{
     state::use_app,
-    ui::{Range, Segmented, Toggle},
+    ui::{
+        picture::{Bottom, DeadZones, Drift, Noise, Polling, Rollover, WinLock},
+        Range, Segmented, Toggle,
+    },
 };
 use heh_client::Profile;
 use heh_protocol::*;
@@ -163,176 +166,180 @@ pub fn Settings() -> impl IntoView {
         .collect_view()
     };
     view! {
-        <section class="panel two">
-            <div>
-                <h2>"Speed"</h2>
-                <div class="row">
-                    <span>"Polling rate"</span>
-                    <Segmented
-                        label="Polling rate"
-                        options=Signal::derive(rates)
-                        value=Signal::derive(move || s().polling as u8)
-                        set=Callback::new(move |r| {
-                            if let Some(polling) = PollingRate::from_u8(r) {
-                                app.edit_settings(|s| s.polling = polling)
-                            }
-                        })
+            <section class="panel two">
+                <div>
+                    <h2>"Speed"</h2>
+                    <div class="pictured"><Polling khz=Signal::derive(move || s().polling.hz() as u16 / 1000) /><div><div class="row">
+                        <span>"Polling rate"</span>
+                        <Segmented
+                            label="Polling rate"
+                            options=Signal::derive(rates)
+                            value=Signal::derive(move || s().polling as u8)
+                            set=Callback::new(move |r| {
+                                if let Some(polling) = PollingRate::from_u8(r) {
+                                    app.edit_settings(|s| s.polling = polling)
+                                }
+                            })
+                        />
+                    </div>
+                    <p class="hint">"How often the computer is told about key changes. 8 kHz costs more processor time in games."</p></div></div>
+                    <Show when=move || app.has(Features::NKRO)>
+                        <div class="pictured"><Rollover all=Signal::derive(move || s().nkro) /><div><Toggle
+                            label="N-key rollover"
+                            help="Any number of keys at once. Turn off for old BIOS menus and consoles, which accept six."
+                            on=Signal::derive(move || s().nkro)
+                            set=Callback::new(move |on| app.edit_settings(|s| s.nkro = on))
+                        />
+    </div></div>                </Show>
+                    <div class="pictured"><WinLock on=Signal::derive(move || s().win_lock) /><div><Toggle
+                        label="Lock the Windows key"
+                        help=WIN_LOCK_HELP
+                        on=Signal::derive(move || s().win_lock)
+                        set=Callback::new(move |on| app.edit_settings(|s| s.win_lock = on))
                     />
-                </div>
-                <p class="hint">"How often the computer is told about key changes. 8 kHz costs more processor time in games."</p>
-                <Show when=move || app.has(Features::NKRO)>
-                    <Toggle
-                        label="N-key rollover"
-                        help="Any number of keys at once. Turn off for old BIOS menus and consoles, which accept six."
-                        on=Signal::derive(move || s().nkro)
-                        set=Callback::new(move |on| app.edit_settings(|s| s.nkro = on))
-                    />
-                </Show>
-                <Toggle
-                    label="Lock the Windows key"
-                    help=WIN_LOCK_HELP
-                    on=Signal::derive(move || s().win_lock)
-                    set=Callback::new(move |on| app.edit_settings(|s| s.win_lock = on))
-                />
-                <h2>"Sensors"</h2>
-                <div class="row">
-                    <span>"Noise filter"</span>
-                    <Segmented
-                        label="Noise filter"
-                        options=Signal::derive(|| {
-                            ["Off", "Low", "Medium", "High"].iter().enumerate().map(|(i, n)| (i as u8, n.to_string())).collect()
-                        })
-                        value=Signal::derive(move || s().filter as u8)
-                        set=Callback::new(move |f| {
-                            if let Some(filter) = FilterStrength::from_u8(f) {
-                                app.edit_settings(|s| s.filter = filter)
-                            }
-                        })
-                    />
-                </div>
-                <p class="hint">"Steadies a key that is held still. Real movement passes straight through."</p>
-                <Range
-                    label="Ignore the first"
-                    value=Signal::derive(move || s().top_deadzone_um as f64 / 1000.0)
-                    max=Signal::derive(|| 0.5)
-                    step=0.01
-                    digits=2
-                    unit="mm"
-                    on_input=Callback::new(move |v| app.settings.update(|s| s.top_deadzone_um = um(v)))
-                    on_change=send
-                />
-                <Range
-                    label="Ignore the last"
-                    value=Signal::derive(move || s().bottom_deadzone_um as f64 / 1000.0)
-                    max=Signal::derive(|| 0.5)
-                    step=0.01
-                    digits=2
-                    unit="mm"
-                    on_input=Callback::new(move |v| app.settings.update(|s| s.bottom_deadzone_um = um(v)))
-                    on_change=send
-                />
-                <Show when=move || app.has(Features::TEMP_COMP)>
-                    <Toggle
-                        label="Follow temperature"
-                        help="Corrects the slow drift of magnets and sensors while keys are released."
-                        on=Signal::derive(move || s().temp_comp)
-                        set=Callback::new(move |on| app.edit_settings(|s| s.temp_comp = on))
-                    />
-                </Show>
-                <Toggle
-                    label="Keep learning the bottom"
-                    help="If a key goes deeper than during calibration, use that as its bottom."
-                    on=Signal::derive(move || s().auto_calibrate)
-                    set=Callback::new(move |on| app.edit_settings(|s| s.auto_calibrate = on))
-                />
-                <Show when=move || !app.session().zones().is_empty()>
-                    <Range
-                        label="Lights off after (0 = never)"
-                        value=Signal::derive(move || s().led_timeout_min as f64)
-                        max=Signal::derive(|| 60.0)
-                        step=1.0
-                        unit="min"
-                        on_input=Callback::new(move |v| app.settings.update(|s| s.led_timeout_min = v as u8))
+    </div></div>                <h2>"Sensors"</h2>
+                    <div class="pictured"><Noise filter=Signal::derive(move || s().filter) /><div><div class="row">
+                        <span>"Noise filter"</span>
+                        <Segmented
+                            label="Noise filter"
+                            options=Signal::derive(|| {
+                                ["Off", "Low", "Medium", "High"].iter().enumerate().map(|(i, n)| (i as u8, n.to_string())).collect()
+                            })
+                            value=Signal::derive(move || s().filter as u8)
+                            set=Callback::new(move |f| {
+                                if let Some(filter) = FilterStrength::from_u8(f) {
+                                    app.edit_settings(|s| s.filter = filter)
+                                }
+                            })
+                        />
+                    </div>
+                    <p class="hint">"Steadies a key that is held still. Real movement passes straight through."</p></div></div>
+                    <div class="pictured"><DeadZones
+                        first_um=Signal::derive(move || s().top_deadzone_um)
+                        last_um=Signal::derive(move || s().bottom_deadzone_um)
+                        travel_um=Signal::derive(move || app.max_travel())
+                    /><div><Range
+                        label="Ignore the first"
+                        value=Signal::derive(move || s().top_deadzone_um as f64 / 1000.0)
+                        max=Signal::derive(|| 0.5)
+                        step=0.01
+                        digits=2
+                        unit="mm"
+                        on_input=Callback::new(move |v| app.settings.update(|s| s.top_deadzone_um = um(v)))
                         on_change=send
                     />
-                </Show>
-            </div>
-            <div>
-                <h2>"This profile"</h2>
-                <Show when=move || app.has(Features::NAMES)>
-                    <label class="row">
-                        "Name"
-                        <input
-                            type="text"
-                            maxlength=Name::SIZE
-                            prop:value=move || app.profile_name(app.settings.get().profile).unwrap_or_default()
-                            on:change=move |e| app.set_name(&event_target_value(&e))
+                    <Range
+                        label="Ignore the last"
+                        value=Signal::derive(move || s().bottom_deadzone_um as f64 / 1000.0)
+                        max=Signal::derive(|| 0.5)
+                        step=0.01
+                        digits=2
+                        unit="mm"
+                        on_input=Callback::new(move |v| app.settings.update(|s| s.bottom_deadzone_um = um(v)))
+                        on_change=send
+                    />
+    </div></div>                <Show when=move || app.has(Features::TEMP_COMP)>
+                        <div class="pictured"><Drift on=Signal::derive(move || s().temp_comp) /><div><Toggle
+                            label="Follow temperature"
+                            help="Corrects the slow drift of magnets and sensors while keys are released."
+                            on=Signal::derive(move || s().temp_comp)
+                            set=Callback::new(move |on| app.edit_settings(|s| s.temp_comp = on))
                         />
-                    </label>
-                </Show>
-                <div class="tools">
-                    <button
-                        type="button"
-                        on:click=move |_| {
-                            let board = app.session().board.name.clone();
-                            let text = app.profile.with_untracked(|p| export(&board, p));
-                            let name = format!("{}-profile-{}.json", board.to_lowercase(), app.active_profile() + 1);
-                            if download(&name, &text).is_err() {
-                                app.fail("The browser blocked the download.");
-                            }
-                        }
-                    >
-                        "Export"
-                    </button>
-                    <label class="button">
-                        "Import"
-                        <input type="file" accept="application/json,.json" on:change=load />
-                    </label>
+    </div></div>                </Show>
+                    <div class="pictured"><Bottom on=Signal::derive(move || s().auto_calibrate) /><div><Toggle
+                        label="Keep learning the bottom"
+                        help="If a key goes deeper than during calibration, use that as its bottom."
+                        on=Signal::derive(move || s().auto_calibrate)
+                        set=Callback::new(move |on| app.edit_settings(|s| s.auto_calibrate = on))
+                    />
+    </div></div>                <Show when=move || !app.session().zones().is_empty()>
+                        <Range
+                            label="Lights off after (0 = never)"
+                            value=Signal::derive(move || s().led_timeout_min as f64)
+                            max=Signal::derive(|| 60.0)
+                            step=1.0
+                            unit="min"
+                            on_input=Callback::new(move |v| app.settings.update(|s| s.led_timeout_min = v as u8))
+                            on_change=send
+                        />
+                    </Show>
                 </div>
-                <p class="hint">"Keys, actuation, key behaviour and macros as a file."</p>
-                <Share />
-                <h2>"Keyboard"</h2>
-                <dl class="facts">{facts}</dl>
-                <Show when=move || app.has(Features::UPDATE)>
-                    <Update />
-                </Show>
-                <Show when=move || app.has(Features::BOOTLOADER) && !app.is_demo()>
-                    <button
-                        type="button"
-                        on:click=move |_| {
-                            app.send(move |c| async move {
-                                c.bootloader().await?;
-                                app.say("The keyboard is now waiting for new firmware");
-                                Ok(())
-                            })
-                        }
-                    >
-                        "Start firmware update mode"
-                    </button>
-                </Show>
-                <h2>"Start over"</h2>
-                <p class="hint">"Restores every setting of all profiles. Calibration is kept."</p>
-                <Show
-                    when=move || sure.get()
-                    fallback=move || view! { <button type="button" on:click=move |_| sure.set(true)>"Factory reset"</button> }
-                >
+                <div>
+                    <h2>"This profile"</h2>
+                    <Show when=move || app.has(Features::NAMES)>
+                        <label class="row">
+                            "Name"
+                            <input
+                                type="text"
+                                maxlength=Name::SIZE
+                                prop:value=move || app.profile_name(app.settings.get().profile).unwrap_or_default()
+                                on:change=move |e| app.set_name(&event_target_value(&e))
+                            />
+                        </label>
+                    </Show>
                     <div class="tools">
                         <button
                             type="button"
-                            class="danger"
                             on:click=move |_| {
-                                sure.set(false);
-                                app.factory_reset();
+                                let board = app.session().board.name.clone();
+                                let text = app.profile.with_untracked(|p| export(&board, p));
+                                let name = format!("{}-profile-{}.json", board.to_lowercase(), app.active_profile() + 1);
+                                if download(&name, &text).is_err() {
+                                    app.fail("The browser blocked the download.");
+                                }
                             }
                         >
-                            "Erase all profiles"
+                            "Export"
                         </button>
-                        <button type="button" class="quiet" on:click=move |_| sure.set(false)>"Keep them"</button>
+                        <label class="button">
+                            "Import"
+                            <input type="file" accept="application/json,.json" on:change=load />
+                        </label>
                     </div>
-                </Show>
-            </div>
-        </section>
-    }
+                    <p class="hint">"Keys, actuation, key behaviour and macros as a file."</p>
+                    <Share />
+                    <h2>"Keyboard"</h2>
+                    <dl class="facts">{facts}</dl>
+                    <Show when=move || app.has(Features::UPDATE)>
+                        <Update />
+                    </Show>
+                    <Show when=move || app.has(Features::BOOTLOADER) && !app.is_demo()>
+                        <button
+                            type="button"
+                            on:click=move |_| {
+                                app.send(move |c| async move {
+                                    c.bootloader().await?;
+                                    app.say("The keyboard is now waiting for new firmware");
+                                    Ok(())
+                                })
+                            }
+                        >
+                            "Start firmware update mode"
+                        </button>
+                    </Show>
+                    <h2>"Start over"</h2>
+                    <p class="hint">"Restores every setting of all profiles. Calibration is kept."</p>
+                    <Show
+                        when=move || sure.get()
+                        fallback=move || view! { <button type="button" on:click=move |_| sure.set(true)>"Factory reset"</button> }
+                    >
+                        <div class="tools">
+                            <button
+                                type="button"
+                                class="danger"
+                                on:click=move |_| {
+                                    sure.set(false);
+                                    app.factory_reset();
+                                }
+                            >
+                                "Erase all profiles"
+                            </button>
+                            <button type="button" class="quiet" on:click=move |_| sure.set(false)>"Keep them"</button>
+                        </div>
+                    </Show>
+                </div>
+            </section>
+        }
 }
 
 #[cfg(test)]

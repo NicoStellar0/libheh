@@ -1,12 +1,13 @@
 use super::{
     group::{self, GroupEditor},
-    timeline::{scene_in, Timeline},
+    timeline::{scene, scene_in, Glance, Scene, Timeline},
 };
 use crate::{
     keys,
     state::{use_app, App},
     ui::{
         keyboard::{key_text, layer_legend},
+        picture::{CapRows, Choice},
         CodeSelect, Keyboard, Range, Segmented, Toggle,
     },
 };
@@ -28,6 +29,8 @@ const SOCD: [(SocdMode, &str, &str); 6] = [
 ];
 
 pub const RULES: &str = "Some games forbid help with strafing and stopping, and Counter-Strike 2 servers can kick for it. Keep a profile without it.";
+
+pub const READ: &str = "In the pictures, grey is your finger and green is what the computer sees.";
 
 const STAGES: [&str; 4] = ["Press", "Bottom", "Leave bottom", "Release"];
 const ACTIONS: [&str; 4] = ["Nothing", "Tap", "Hold from here", "Let go here"];
@@ -349,6 +352,19 @@ const KINDS: [Kind; 6] = [
     ),
 ];
 
+const ARROWS: &[&[(&str, bool)]] =
+    &[&[("Shift", false), ("Up", true)], &[("Left", true), ("Down", true), ("Right", true)]];
+const DIGITS: &[&[(&str, bool)]] = &[
+    &[("1", false), ("2", false), ("3", false), ("4", false), ("5", false)],
+    &[("F1", true), ("F2", true), ("F3", true), ("F4", true), ("F5", true)],
+];
+
+/// An entry as it would play with the usual keys and settings.
+fn ordinary(make: impl Fn(&[u16]) -> Option<AdvancedKey>) -> Option<Scene> {
+    let base = [W, A, S, D, CTRL, CAPS, SHIFT, ALT, TAB, 0xE5, 0xE6, 0x65, 0xE4];
+    scene(&make(&base)?, &base, &[Actuation::default(); 13])
+}
+
 #[component]
 pub fn Behaviour() -> impl IntoView {
     let app = use_app();
@@ -380,6 +396,12 @@ pub fn Behaviour() -> impl IntoView {
         let (session, layout) = (app.session(), app.layout.get());
         let exists = |k: u8| session.board.visible(&layout).any(|s| s.key == k);
         app.profile.with(|p| place(preset, p.keymap.first()?, &exists, &p.advanced))
+    };
+    // Without the keys for it, as it would be on an ordinary keyboard.
+    let shown = move |preset: &'static Preset| {
+        changes(preset).and_then(|c| scene_in(app, &c.first()?.1)).or_else(|| {
+            ordinary(|base| place(preset, base, &|_| true, &[AdvancedKey::default(); 16])?.first().map(|c| c.1))
+        })
     };
     let looked_at = RwSignal::new(None::<usize>);
     // The preview may be out of sight above the button that opens it.
@@ -423,6 +445,12 @@ pub fn Behaviour() -> impl IntoView {
                         aria-pressed=move || (looked_at.get() == Some(i)).to_string()
                         on:click=move |_| looked_at.update(|l| *l = (*l != Some(i)).then_some(i))
                     >
+                        {match p.name {
+                            // These are about where, not about when.
+                            "Arrows at the bottom right" => view! { <CapRows rows=ARROWS /> }.into_any(),
+                            "Digits as F keys" => view! { <CapRows rows=DIGITS /> }.into_any(),
+                            _ => view! { <Glance scene=Signal::derive(move || shown(p)) /> }.into_any(),
+                        }}
                         <b>{p.name}</b>
                         <span>{p.help}</span>
                     </button>
@@ -460,6 +488,23 @@ pub fn Behaviour() -> impl IntoView {
             .map(|&(_, name, help, kind)| {
                 view! {
                     <button type="button" class="entry" on:click=move |_| add(kind)>
+                        <Glance scene=Signal::stored(ordinary(|_| {
+                            let kind = match kind(1, 3) {
+                                // Something to see at each end of the stroke.
+                                AdvancedKind::Dks { bottom_um, .. } => {
+                                    AdvancedKind::Dks { codes: [A, SHIFT, 0, 0], actions: [2, 2 << 2 | 3 << 4, 0, 0], bottom_um }
+                                }
+                                AdvancedKind::Group { others: [d, ..], mode, turn_ms } => {
+                                    AdvancedKind::Group { others: [2, d, NONE, NONE, NONE], mode, turn_ms }
+                                }
+                                AdvancedKind::ModTap { hold, term_ms, hold_on_other, .. } => {
+                                    AdvancedKind::ModTap { tap: ESC, hold, term_ms, hold_on_other }
+                                }
+                                AdvancedKind::Toggle { term_ms, .. } => AdvancedKind::Toggle { code: A, term_ms },
+                                k => k,
+                            };
+                            Some(AdvancedKey { layer: 0, key: 1, kind })
+                        })) />
                         <b>{name}</b>
                         <span>{help}</span>
                     </button>
@@ -587,6 +632,7 @@ pub fn Behaviour() -> impl IntoView {
                     </div>
                     {preview}
                     <div class="presets">{presets}</div>
+                    <p class="hint">{READ}</p>
                     <p class="hint">{RULES}</p>
                 </Show>
             </div>
@@ -642,29 +688,30 @@ fn SocdEditor(open: Open, partner: RwSignal<bool>) -> impl IntoView {
             </button>
             <p class="hint">"Pick one of these, then click its key on the board."</p>
         </div>
-        <fieldset class="choices">
-            <legend>"While both are held"</legend>
+        <h3>"While both are held"</h3>
+        <div class="presets" role="radiogroup" aria-label="While both are held">
             {SOCD
                 .iter()
                 .map(|&(m, name, help)| {
+                    let scene = move || {
+                        let a = get();
+                        let AdvancedKind::Socd { partner, .. } = a.kind else { return None };
+                        scene_in(app, &AdvancedKey { kind: AdvancedKind::Socd { partner, mode: m, both_um: 0 }, ..a })
+                    };
+                    let choose = Callback::new(move |()| {
+                        let (partner, _, both_um) = untrack(parts);
+                        put(AdvancedKind::Socd { partner, mode: m, both_um });
+                        commit.run(());
+                    });
                     view! {
-                        <label>
-                            <input
-                                type="radio"
-                                name="socd"
-                                prop:checked=move || parts().1 == m
-                                on:change=move |_| {
-                                    let (partner, _, both_um) = untrack(parts);
-                                    put(AdvancedKind::Socd { partner, mode: m, both_um });
-                                    commit.run(());
-                                }
-                            />
-                            <span>{name}<small>{help}</small></span>
-                        </label>
+                        <Choice name help chosen=Signal::derive(move || parts().1 == m) choose>
+                            <Glance scene=Signal::derive(scene) compare=true />
+                        </Choice>
                     }
                 })
                 .collect_view()}
-        </fieldset>
+        </div>
+        <p class="hint">{READ}</p>
         <Range
             label="Allow both past (0 = never)"
             value=Signal::derive(move || parts().2 as f64 / 1000.0)
@@ -916,7 +963,7 @@ mod tests {
 
     #[test]
     fn every_preset_can_be_shown() {
-        use super::super::timeline::{play, scene};
+        use super::super::timeline::play;
         let base = [W, A, S, D, CTRL, CAPS, SHIFT, ALT, TAB, 0xE5, 0xE6, 0x65, 0xE4, 0x2D, 0x2E, 0x1E]
             .into_iter()
             .chain(0x1F..=0x27)

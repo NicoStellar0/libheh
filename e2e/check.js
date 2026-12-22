@@ -314,7 +314,7 @@ const tests = {
   async 'effects can be chosen, written and stored'(open) {
     const p = await open({}, '#demo');
     await nav(p, 'Lighting');
-    await p.click('.codes >> text="Solid"');
+    await p.click('.effects >> text="Solid"');
     await p.click('text="Write your own"');
     await p.fill('textarea', 'rgb(1, 0, 0');
     await p.waitForSelector('[role=alert]');
@@ -323,9 +323,49 @@ const tests = {
     await p.click('text="Store as effect 1"');
     await p.waitForSelector('text="Stored as effect 1"');
     await p.click('text="Effects"');
-    await p.waitForSelector('button[aria-pressed=true]:text-is("Own effect 1")');
+    await p.waitForSelector('button[aria-pressed=true] >> text="Own effect 1"');
     await p.waitForTimeout(100);
     assert.match(await led(p, '#key-16'), /^rgb\((?!0)\d+,? 0,? 0\)$/);
+  },
+
+  async 'options show what they do'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Lighting');
+    // Every effect draws something, and no two the same.
+    const picture = (e) => e.toDataURL();
+    const effects = p.locator('.effects canvas');
+    const drawn = await effects.evaluateAll((all) => all.map((c) => c.toDataURL()));
+    assert(drawn.length >= 39);
+    assert.equal(new Set(drawn).size, drawn.length);
+    const wave = p.locator('.effect', { hasText: 'Rainbow wave' });
+    const still = await wave.locator('canvas').evaluate(picture);
+    await p.waitForTimeout(200);
+    assert.equal(await wave.locator('canvas').evaluate(picture), still);
+    await wave.hover();
+    await p.waitForTimeout(200);
+    assert.notEqual(await wave.locator('canvas').evaluate(picture), still);
+    await p.click('.segmented >> text="Underglow"');
+    await p.waitForTimeout(200);
+    assert.notEqual(await wave.locator('canvas').evaluate(picture), still);
+
+    await nav(p, 'Actuation');
+    await p.click('text="W A S D"');
+    for (const [name, presses] of [['Fixed point', 1], ['Rapid trigger', 2], ['Continuous', 3]]) {
+      const choice = p.locator('.entry', { hasText: name }).first();
+      assert.equal(await choice.locator('.sent').count(), presses, name);
+      await choice.click();
+      assert.equal(await choice.getAttribute('aria-checked'), 'true');
+      assert.equal(await p.locator('.triple [aria-checked=true]').count(), 1);
+    }
+
+    await nav(p, 'Key behaviour');
+    await p.click('text="Opposing keys"');
+    await p.click('text="Neither"');
+    await p.waitForSelector('.list [aria-pressed=true] >> text="Neither"');
+    await p.keyboard.down('KeyA');
+    await p.waitForSelector('.key.down:has(.legend:text-is("A"))');
+    await p.keyboard.down('KeyD');
+    await p.waitForFunction(() => !document.querySelector('.key.down'));
   },
 
   async 'games run on the keys'(open) {
@@ -433,7 +473,7 @@ const tests = {
     assert.match(await colour('F'), /^rgb\(0,? 0,? 0\)$/);
     await shot(p, 'paint');
     await p.click('text="Effects"');
-    await p.waitForSelector('button[aria-pressed=true]:text-is("Painted")');
+    await p.waitForSelector('button[aria-pressed=true] >> text="Painted"');
     await p.click('.segmented >> text="Underglow"');
     await p.click('text="Paint"');
     await p.click('text="Colour all lights"');

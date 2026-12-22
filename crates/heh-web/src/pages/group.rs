@@ -1,7 +1,13 @@
 //! Keys that limit each other.
 
-use super::behaviour::{access, Open, RULES};
-use crate::{state::use_app, ui::Range};
+use super::{
+    behaviour::{access, Open, READ, RULES},
+    timeline::{Glance, Scene},
+};
+use crate::{
+    state::use_app,
+    ui::{picture::Choice, Range},
+};
 use heh_protocol::*;
 use leptos::prelude::*;
 
@@ -59,6 +65,14 @@ pub fn toggled(a: AdvancedKey, key: u8) -> Option<AdvancedKey> {
     })
 }
 
+/// Three keys, enough to show every mode.
+fn example(mode: GroupMode) -> Scene {
+    Scene {
+        cast: [0x1E, 0x1F, 0x20].map(|c| (c, Actuation::default())).to_vec(),
+        kind: AdvancedKind::Group { others: fill(&[1, 2]), mode, turn_ms: 60 },
+    }
+}
+
 #[component]
 pub fn GroupEditor(open: Open) -> impl IntoView {
     let app = use_app();
@@ -70,29 +84,25 @@ pub fn GroupEditor(open: Open) -> impl IntoView {
     view! {
         <h2>"Key group"</h2>
         <p class="hint">{format!("Click keys on the board to add them or take them out, up to {GROUP_KEYS}.")}</p>
-        <fieldset class="choices">
-            <legend>"While several are held"</legend>
+        <h3>"While several are held"</h3>
+        <div class="presets" role="radiogroup" aria-label="While several are held">
             {MODES
                 .iter()
                 .map(|&(m, name, help)| {
+                    let choose = Callback::new(move |()| {
+                        let (others, _, turn_ms) = untrack(parts);
+                        put(AdvancedKind::Group { others, mode: m, turn_ms });
+                        commit.run(());
+                    });
                     view! {
-                        <label>
-                            <input
-                                type="radio"
-                                name="group"
-                                prop:checked=move || parts().1 == m
-                                on:change=move |_| {
-                                    let (others, _, turn_ms) = untrack(parts);
-                                    put(AdvancedKind::Group { others, mode: m, turn_ms });
-                                    commit.run(());
-                                }
-                            />
-                            <span>{name}<small>{help}</small></span>
-                        </label>
+                        <Choice name help chosen=Signal::derive(move || parts().1 == m) choose>
+                            <Glance scene=Signal::stored(Some(example(m))) compare=true />
+                        </Choice>
                     }
                 })
                 .collect_view()}
-        </fieldset>
+        </div>
+        <p class="hint">{READ}</p>
         <Show when=move || parts().1 == GroupMode::Turns>
             <Range
                 label="Each key stays down for"

@@ -191,14 +191,32 @@ pub fn PadView(
         .collect_view();
     view! {
         <svg class="pad" class:choosable=choose.is_some() viewBox="0 0 480 300" role="group" aria-label="Controller">
-            <path
-                class="body"
-                d="M146 66h188c52 0 80 22 94 70l26 92c10 38-2 62-28 64-22 2-36-10-52-32l-18-22c-6-7-10-8-18-8H142c-8 0-12 1-18 8l-18 22c-16 22-30 34-52 32-26-2-38-26-28-64l26-92c14-48 42-70 94-70z"
-            />
+            <path class="body" d=BODY />
             {parts}
         </svg>
     }
 }
+
+/// The controller with the parts that a set uses.
+#[component]
+fn PadPicture(list: &'static [(u16, PadInput)]) -> impl IntoView {
+    let parts = drawing()
+        .into_iter()
+        .map(|(input, path, _)| {
+            view! { <path class=if list.iter().any(|l| l.1 == input) { "sent" } else { "blank" } d=path /> }
+        })
+        .collect_view();
+    view! {
+        <span class="picture">
+            <svg width="112" height="70" viewBox="0 0 480 300" aria-hidden="true">
+                <path class="body" d=BODY />
+                {parts}
+            </svg>
+        </span>
+    }
+}
+
+const BODY: &str = "M146 66h188c52 0 80 22 94 70l26 92c10 38-2 62-28 64-22 2-36-10-52-32l-18-22c-6-7-10-8-18-8H142c-8 0-12 1-18 8l-18 22c-16 22-30 34-52 32-26-2-38-26-28-64l26-92c14-48 42-70 94-70z";
 
 const W: u16 = 0x1A;
 const KEY_A: u16 = 0x04;
@@ -378,6 +396,7 @@ pub fn Controller() -> impl IntoView {
                         .map(|&p| {
                             view! {
                                 <button type="button" class="entry" on:click=move |_| apply(p)>
+                                    <PadPicture list=p.2 />
                                     <b>{p.0}</b>
                                     <span>{p.1}</span>
                                 </button>
@@ -510,16 +529,22 @@ fn Curve(options: Signal<PadOptions>) -> impl IntoView {
                 {CURVES
                     .iter()
                     .map(|&(name, curve)| {
+                        let mut line = format!("M0 40H{}", curve[0][0] as f32 / 6.375);
+                        for [x, y] in curve {
+                            line.push_str(&format!("L{:.1} {:.1}", x as f32 / 6.375, 40.0 - y as f32 / 6.375));
+                        }
+                        line.push_str("H40");
                         view! {
                             <button
                                 type="button"
-                                class="code"
+                                class="code curve-choice"
                                 aria-pressed=move || (options.get().curve == curve).to_string()
                                 on:click=move |_| {
                                     app.edit_pad_options(|o| o.curve = curve);
                                     app.send_pad_options();
                                 }
                             >
+                                <svg viewBox="-2 -2 44 44" aria-hidden="true"><path class="line" d=line /></svg>
                                 {name}
                             </button>
                         }
