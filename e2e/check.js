@@ -590,8 +590,10 @@ const tests = {
     await nav(p, 'Actuation');
     await p.click('text="Read the manual"');
     await top('actuation');
+    await p.evaluate(() => { document.querySelector('.manual article').dataset.seen = 'yes'; });
     await p.click('.manual aside >> text="Macros"');
     await top('macros');
+    assert.equal(await p.getAttribute('.manual article', 'data-seen'), 'yes', 'drawn anew');
     for (const image of await p.locator('.manual img').all()) {
       await image.scrollIntoViewIfNeeded();
       await p.waitForFunction((e) => e.complete && e.naturalWidth > 0, await image.elementHandle());

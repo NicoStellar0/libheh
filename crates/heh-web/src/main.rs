@@ -89,12 +89,15 @@ fn Root() -> impl IntoView {
     // A link opened in a tab that already shows this page.
     window_event_listener(ev::hashchange, move |_| {
         let hash = window().location().hash().unwrap_or_default();
-        if take_shared(app, &hash) {
-            app.page.set(Page::Settings);
-        } else if take_chapter(app, &hash) {
-            app.page.set(Page::Manual);
-        } else if hash == "#flash" {
-            app.page.set(Page::Firmware);
+        let page = match hash.as_str() {
+            _ if take_shared(app, &hash) => Page::Settings,
+            _ if take_chapter(app, &hash) => Page::Manual,
+            "#flash" => Page::Firmware,
+            _ => return,
+        };
+        // Setting it draws the page anew, even if it is the same.
+        if app.page.get_untracked() != page {
+            app.page.set(page);
         }
     });
     state::watch_usb(app);
