@@ -20,7 +20,8 @@ libraries against a simulated HEH87.
   release distances, continuous rapid trigger.
 - Guided calibration that finds weak, clipped and noisy sensors, and shows the
   real precision of each key.
-- A [switch list](switches/switches.json) with a magnet curve per model.
+- A [switch list](switches/switches.json) with a magnet curve and a drawing per model. One board can
+  mix up to four kinds.
 - Opposing keys (Snap Tap, Rappy Snappy and four other SOCD modes), groups of up to
   six keys, dynamic keystrokes, tap or hold, toggles, a key on release, macros that
   can repeat. Ready-made sets for the common ones, each with a timeline of what the

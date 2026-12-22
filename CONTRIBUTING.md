@@ -8,6 +8,7 @@ Append an entry to [`switches/switches.json`](switches/switches.json):
 {
   "id": 138, "maker": "Maker", "name": "Model", "travel_mm": 3.5,
   "rest_gauss": 100, "bottom_gauss": 800, "pcb_mm": 1.6,
+  "look": { "top": "clear", "stem": "#1f5a45", "bottom": "#eeeeec", "shape": "cross" },
   "source": "https://page-with-the-specifications"
 }
 ```
@@ -18,9 +19,12 @@ Append an entry to [`switches/switches.json`](switches/switches.json):
   maker does not publish them; a typical curve is used then.
 - `pcb_mm` is the PCB thickness the flux was measured with, if the maker says so. With several
   to choose from, take 1.6 mm.
+- `look` draws the switch: the colours of its three parts, or `clear`, and the shape of the stem
+  from above, which is `cross`, `box` (walls around the cross), `round` or `ufo`. Leave it out if you
+  have not seen the switch.
 - `source` must show the numbers you entered.
 
-No time to edit? Use "My switch is not listed" on the Calibration page. It opens a
+No time to edit? Use "My switch is not listed" on the page Switches. It opens a
 filled-in issue.
 
 ## Add a light effect

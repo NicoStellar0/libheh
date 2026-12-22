@@ -106,7 +106,9 @@ impl KeyEngine {
             z = curve.travel_um;
         }
         self.travel = z;
-        let pressed = self.trigger.update(z, act);
+        // A point below the bottom, set for a longer switch, means the bottom.
+        let act = Actuation { point_um: act.point_um.min(curve.travel_um), ..*act };
+        let pressed = self.trigger.update(z, &act);
 
         if set.temp_comp && z == 0 && !pressed {
             // Heat moves the rest point slowly; follow it only while the key is

@@ -50,7 +50,11 @@ pub fn Actuation() -> impl IntoView {
         app.selection
             .with(|s| app.profile.with(|p| s.iter().any(|k| p.actuation.get(*k as usize).copied() != act.get())))
     };
-    let max = Signal::derive(move || app.max_travel() as f64 / 1000.0);
+    // The bottom of the shortest switch among the chosen keys.
+    let max = Signal::derive(move || {
+        let shortest = app.selection.with(|s| s.iter().map(|k| app.travel(*k as usize)).min());
+        shortest.unwrap_or_else(|| app.max_travel()) as f64 / 1000.0
+    });
     let field = move |get: fn(&Act) -> u16| Signal::derive(move || act.get().map_or(0.0, |a| get(&a) as f64 / 1000.0));
     let um = |v: f64| (v * 1000.0).round() as u16;
     let send = Callback::new(move |()| app.send_actuation());

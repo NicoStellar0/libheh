@@ -159,18 +159,63 @@ const tests = {
     await p.waitForSelector('text="All keys calibrated. Save to keep it."');
     assert.equal(await p.locator('.key.fault').count(), 0);
     assert(await saveShown(p));
+  },
+
+  async 'the board can have several kinds of switches'(open) {
+    const p = await open({}, '#demo');
+    await nav(p, 'Switches');
+    const tiles = p.locator('.switch');
+    const all = await tiles.count();
+    assert(all > 130);
+    await p.click('.chips >> text="Wooting"');
+    assert.equal(await tiles.count(), 4);
+    await p.click('text="Colour"');
+    assert.equal(await tiles.count(), all, 'another filter starts with everything');
+    await p.click('.chips >> text="Purple"');
+    const purple = await tiles.count();
+    assert(purple > 3 && purple < 30);
+    await p.click('text="Travel"');
+    await p.click('.chips >> text="Under 3.4 mm"');
+    await p.fill('input[type=search]', 'star mini');
+    await p.waitForSelector(`text="1 of ${all} switches"`);
+    await p.fill('input[type=search]', '');
+    await p.click('.chips >> text="All"');
+    await shot(p, 'switches');
 
     await p.fill('input[type=search]', 'jade gaming');
-    assert.equal(await p.locator('.switch').count(), 1);
-    await p.click('.switch button');
-    await p.waitForSelector('.switch.picked');
+    await tiles.click();
+    await p.waitForSelector('.switch[aria-pressed="true"]');
+    assert.equal(await p.locator('.mounted li').count(), 1);
+    // W A S D get four others, one after the other. The keyboard keeps four kinds.
+    for (const [i, name] of ['star mini', 'lekker l60', 'raptor he v2', 'helios'].entries()) {
+      await p.click(`#key-${[16, 17, 18, 19][i]}`);
+      await p.fill('input[type=search]', name);
+      await tiles.click();
+      if (i < 3) await p.waitForSelector('text=/^1 key uses/');
+      else await p.waitForSelector('text=/can keep 4 kinds of switches apart/');
+      await p.click('text="Clear"');
+    }
+    assert.equal(await p.locator('.mounted li').count(), 4);
+    assert(await saveShown(p));
+    await shot(p, 'switches-mixed');
+    await p.click('text="Select 83 keys"');
+    await p.fill('input[type=search]', 'helios');
+    await tiles.click();
+    await p.waitForSelector('text=/^83 keys use the TTC Helios/');
+    assert.equal(await p.locator('.mounted li').count(), 4, 'the curve of the old one is free again');
+
     await p.click('text="My switch is not listed"');
     await p.fill('text=Maker and name', 'Example Switch & Co');
     const link = await p.getAttribute('text="Request on GitHub"', 'href');
     assert.equal(new URL(link).searchParams.get('title'), 'Switch request: Example Switch & Co');
+
+    // The slider ends where the shortest switch of the chosen keys does.
+    const longest = () => p.getAttribute('label.range >> nth=0 >> input[type=range]', 'max');
     await nav(p, 'Actuation');
-    await p.click('text="W A S D"');
-    assert.equal(await p.getAttribute('label.range >> nth=0 >> input[type=range]', 'max'), '3.5');
+    await p.click('#key-17');
+    assert.equal(await longest(), '4');
+    await p.click('#key-16');
+    assert.equal(await longest(), '2.8');
   },
 
   async 'what is configured is what is typed'(open) {

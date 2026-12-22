@@ -33,6 +33,13 @@ const pictures = {
   controller: ['Controller', 1000, (p) => p.click('text="Walk with W A S D"')],
   lighting: ['Lighting', 900, (p) => p.click('.effects >> text="Rainbow wave"')],
   indicators: ['Indicators', 900, (p) => p.click('.indicators >> text="Caps Lock"')],
+  switches: ['Switches', 1180, async (p) => {
+    const pick = async (name) => { await p.fill('input[type=search]', name); await p.click('.switch'); await p.fill('input[type=search]', ''); };
+    await pick('jade pro');
+    for (const k of [16, 17, 18]) await p.click(`#key-${k}`);
+    await pick('helios');
+    await p.click('text="Clear"');
+  }],
   calibration: ['Calibration', 900, async (p) => {
     await p.click('text="Start calibration"');
     await p.click('text="Press all keys for me"');

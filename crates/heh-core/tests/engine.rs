@@ -225,3 +225,16 @@ fn a_deeper_bottom_is_learned_from_holding_not_from_one_spike() {
         assert!((3850..3980).contains(&z), "old bottom now reads {z}");
     }
 }
+
+#[test]
+fn a_point_below_the_bottom_means_the_bottom() {
+    // Set for a switch of 4 mm, then a flat one of 2.8 mm took its place.
+    let curve = MAGNET.curve(1, 2800);
+    let act = Actuation { point_um: 3800, ..Default::default() };
+    let mut key = KeyEngine::default();
+    let mut press = |sample| (0..64).map(|_| key.update(sample, &cal(80), &curve, &act, &Settings::default())).last();
+    assert_eq!(press(32768), Some(false));
+    assert_eq!(press(45000), Some(false));
+    assert_eq!(press(57768), Some(true));
+    assert_eq!(press(32768), Some(false));
+}

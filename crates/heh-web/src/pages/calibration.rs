@@ -1,13 +1,11 @@
 use super::{actuation::mm3, influence::Neighbours};
 use crate::{
-    config::{REPOSITORY, SWITCH_REQUEST_EMAIL},
     state::{use_app, App},
-    switches::{self, Switch},
     ui::{keyboard::key_text, Keyboard, Scope},
 };
 use gloo_timers::future::TimeoutFuture;
 use heh_core::{resolution_um, MIN_SPAN};
-use heh_protocol::{Calibration as Cal, CalibrationPhase as Phase, Features};
+use heh_protocol::{Calibration as Cal, CalibrationPhase as Phase};
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
@@ -53,12 +51,12 @@ fn fault(c: &Cal, typical_noise: u16) -> Option<Fault> {
     }
 }
 
-fn median(mut v: Vec<u16>) -> u16 {
+pub fn median(mut v: Vec<u16>) -> u16 {
     v.sort_unstable();
     v.get(v.len() / 2).copied().unwrap_or(0)
 }
 
-fn visible(app: App) -> Vec<u8> {
+pub fn visible(app: App) -> Vec<u8> {
     let mut v: Vec<u8> = app.session().board.visible(&app.layout.get()).map(|s| s.key).collect();
     v.sort_unstable();
     v.dedup();
@@ -197,7 +195,7 @@ pub fn Calibration() -> impl IntoView {
                         view! {
                             <h2>"Calibrate"</h2>
                             <p>
-                                "Every sensor and magnet is a little different. Calibration measures each key at rest and at the bottom, so that 1.00 mm is 1.00 mm on all of them. Do it once after building, and again after changing switches."
+                                "Every sensor and magnet is a little different. Calibration measures each key at rest and at the bottom, so that 1.00 mm is 1.00 mm on all of them. Choose your switches on the page Switches first. Do it once after building, and again after changing them."
                             </p>
                             <button type="button" class="primary" on:click=move |_| begin()>"Start calibration"</button>
                             {summary}
@@ -272,9 +270,6 @@ pub fn Calibration() -> impl IntoView {
         <Show when=move || step.get() == Step::Overview>
             <Neighbours />
         </Show>
-        <Show when=move || app.has(Features::CURVES)>
-            <SwitchPicker />
-        </Show>
     }
 }
 
@@ -291,171 +286,6 @@ fn press_all(app: App) {
 
 fn visible_untracked(app: App) -> Vec<u8> {
     untrack(|| visible(app))
-}
-
-/// Tells the keyboard which magnet it is dealing with.
-#[component]
-fn SwitchPicker() -> impl IntoView {
-    let app = use_app();
-    let list = StoredValue::new(switches::all());
-    let search = RwSignal::new(String::new());
-    let requesting = RwSignal::new(false);
-    let current = move || app.curves.with(|c| c.first().map_or(0, |c| c.switch_id));
-    let matches = move || {
-        let wanted = search.get().to_lowercase();
-        let mut found = list.get_value();
-        found.retain(|s| {
-            wanted.split_whitespace().all(|w| format!("{} {}", s.maker, s.name).to_lowercase().contains(w))
-        });
-        found
-    };
-    let choose = move |s: &Switch| {
-        app.set_curve(0, s.curve());
-        // All keys share the first curve.
-        let mut table = app.calibration.get_untracked();
-        if table.iter().any(|c| c.curve != 0) {
-            table.iter_mut().for_each(|c| c.curve = 0);
-            app.set_calibration(table);
-        }
-        app.say(format!("Using the {} {}", s.maker, s.name));
-    };
-    let rows = move || {
-        let found = matches();
-        if found.is_empty() {
-            return view! { <p class="empty">"No switch by that name yet. Request it below."</p> }.into_any();
-        }
-        found
-            .into_iter()
-            .map(|s| {
-                let id = s.id;
-                let curve = match s.pcb_mm {
-                    Some(t) => format!("Curve from the maker's flux on a {t:.1} mm PCB."),
-                    None if s.has_flux() => "Curve from the maker's flux.".into(),
-                    None => "Typical curve.".into(),
-                };
-                let detail = format!("{:.1} mm travel. {curve}", s.travel_mm);
-                let source = s.source.clone();
-                let title = format!("{} {}", s.maker, s.name);
-                view! {
-                    <div class="switch" class:picked=move || current() == id>
-                        <button type="button" class="entry" aria-pressed=move || (current() == id).to_string() on:click=move |_| choose(&s)>
-                            <b>{title}</b>
-                            <span>{detail}</span>
-                        </button>
-                        <a href=source target="_blank" rel="noopener">"Source"</a>
-                    </div>
-                }
-            })
-            .collect_view()
-            .into_any()
-    };
-    view! {
-        <section class="panel">
-            <h2>"Your switches"</h2>
-            <p>
-                "A magnet's field does not grow evenly on the way down. Knowing the switch lets the keyboard turn the signal into true millimetres."
-            </p>
-            <input
-                type="search"
-                placeholder="Search by maker or name"
-                aria-label="Search switches"
-                prop:value=search
-                on:input=move |e| search.set(event_target_value(&e))
-            />
-            <div class="switches">{rows}</div>
-            <button type="button" aria-expanded=move || requesting.get().to_string() on:click=move |_| requesting.update(|r| *r = !*r)>
-                "My switch is not listed"
-            </button>
-            <Show when=move || requesting.get()>
-                <SwitchRequest />
-            </Show>
-        </section>
-    }
-}
-
-fn encode(s: &str) -> String {
-    js_sys::encode_uri_component(s).into()
-}
-
-/// Opens a ready-made GitHub issue or mail. Nothing is sent by itself.
-#[component]
-fn SwitchRequest() -> impl IntoView {
-    let app = use_app();
-    let name = RwSignal::new(String::new());
-    let travel = RwSignal::new(String::new());
-    let link = RwSignal::new(String::new());
-    let ready = move || name.with(|n| !n.trim().is_empty());
-    let title = move || format!("Switch request: {}", name.get().trim());
-    let body = move || {
-        // Medians of the visible keys say a lot about the magnet and nothing about the person.
-        let keys = visible(app);
-        let pick = |f: fn(&Cal) -> u16| {
-            app.calibration.with(|c| median(keys.iter().filter_map(|k| c.get(*k as usize)).map(f).collect()))
-        };
-        let measured = if app.is_demo() {
-            "No measurements, requested from the demo.".to_string()
-        } else {
-            format!(
-                "Measured on {} ({}, {} bit): rest {}, bottom {}, noise {:.1}",
-                app.session().board.name,
-                app.session().hello.mcu.name(),
-                app.session().caps.adc_bits,
-                pick(|c| c.rest),
-                pick(|c| c.bottom),
-                pick(|c| c.noise_x10) as f32 / 10.0
-            )
-        };
-        format!(
-            "Switch: {}\nTotal travel: {} mm\nSpecifications: {}\n\n{measured}\n",
-            name.get().trim(),
-            travel.get().trim(),
-            link.get().trim()
-        )
-    };
-    let field = move |label: &'static str, value: RwSignal<String>, hint: &'static str| {
-        view! {
-            <label class="field">
-                {label}
-                <input type="text" placeholder=hint prop:value=value on:input=move |e| value.set(event_target_value(&e)) />
-            </label>
-        }
-    };
-    view! {
-        <div class="request">
-            {field("Maker and name", name, "Gateron Magnetic Jade")}
-            {field("Total travel in mm", travel, "3.5")}
-            {field("Link to its specifications", link, "https://")}
-            <p class="hint">"This opens a filled-in request for you to check and send. Your calibration averages are included."</p>
-            <div class="tools">
-                <a
-                    class="button primary"
-                    aria-disabled=move || (!ready()).to_string()
-                    target="_blank"
-                    rel="noopener"
-                    href=move || {
-                        ready().then(|| format!("{REPOSITORY}/issues/new?labels=switch&title={}&body={}", encode(&title()), encode(&body())))
-                    }
-                >
-                    "Request on GitHub"
-                </a>
-                {(!SWITCH_REQUEST_EMAIL.is_empty())
-                    .then(|| {
-                        view! {
-                            <a
-                                class="button"
-                                aria-disabled=move || (!ready()).to_string()
-                                href=move || {
-                                    ready()
-                                        .then(|| format!("mailto:{SWITCH_REQUEST_EMAIL}?subject={}&body={}", encode(&title()), encode(&body())))
-                                }
-                            >
-                                "Request by mail"
-                            </a>
-                        }
-                    })}
-            </div>
-        </div>
-    }
 }
 
 #[cfg(test)]

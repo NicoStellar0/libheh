@@ -25,6 +25,7 @@ pub enum Page {
     Controller,
     Lighting,
     Indicators,
+    Switches,
     Calibration,
     Test,
     Layout,
@@ -74,6 +75,7 @@ impl Session {
             Page::Firmware | Page::Manual if self.recovery() => true,
             _ if self.recovery() => false,
             Page::Lighting => !self.zones().is_empty(),
+            Page::Switches => self.has(Features::CURVES) && self.caps.curves > 0,
             Page::Layout => !self.board.groups.is_empty(),
             Page::Macros => self.caps.macros > 0 && self.has(Features::MACROS),
             Page::Controller => self.has(Features::CONTROLLER),
@@ -213,8 +215,10 @@ impl App {
         let slot = self.calibration.with(|c| c.get(key).map_or(0, |c| c.curve as usize));
         self.curves.with(|c| c.get(slot).map_or(4000, |c| c.travel_um))
     }
+    /// Travel of the longest switch on the board.
     pub fn max_travel(&self) -> u16 {
-        self.curves.with(|c| c.first().map_or(4000, |c| c.travel_um))
+        let keys = self.calibration.with(|c| c.len());
+        (0..keys).map(|k| self.travel(k)).max().unwrap_or(4000)
     }
 
     pub fn profile_name(&self, profile: u8) -> Option<String> {

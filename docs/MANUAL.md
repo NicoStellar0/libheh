@@ -219,6 +219,26 @@ Keys that light up while something is on: Caps Lock, Num Lock, Scroll Lock, the 
 Choose one, then click up to four keys for it on the board. They shine on top of every effect, and also when
 the lights are off. **Show what a layer offers** lights only the keys that do something while you hold a layer key.
 
+## Switches
+
+Which switches are on your keyboard. Every model has another magnet and another travel, and the keyboard needs both
+to turn the signal into millimetres.
+
+![The page Switches with a few of the drawings](images/manual/switches.webp)
+
+1. Find your switch. **Maker**, **Colour** (of the stem), **Travel** and **Curve** each offer a row of choices, and you can search by name.
+2. Click it. It is now set for all keys.
+3. Save, and [calibrate](#calibration).
+
+**Different switches on one board:** click the keys on the board first, or drag across them, then the switch. Only those
+keys change. The HEH87 can keep four kinds apart. The dot on each key has the colour of the stem, and **On your keyboard** lists
+what is there.
+
+**Curve** tells you how exact it can be. *Published by the maker* means that we know the strength of the magnet. For the
+others the keyboard uses a typical one: actuation works just as reliably, but 1.00 mm may be a little more or less.
+
+If your switch is missing, **My switch is not listed** prepares a request.
+
 ## Calibration
 
 Every sensor and magnet is a little different. Calibration teaches the keyboard where each key rests
@@ -226,7 +246,7 @@ and where it ends, so that 1.00 mm is 1.00 mm on all of them.
 
 ![The page Calibration](images/manual/calibration.webp)
 
-1. Choose your switch under **Your switches**. If it is missing, **My switch is not listed** prepares a request.
+1. Choose your switch on the page [Switches](#switches).
 2. Choose **Start calibration** and take your hands off the keyboard.
 3. Press every key to the bottom once, and let it come back up. Finished keys change their colour. Nothing is typed meanwhile.
 4. Save.

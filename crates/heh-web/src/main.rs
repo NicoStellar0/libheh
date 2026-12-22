@@ -169,6 +169,8 @@ const NAV: &[(&str, &[Section])] = &[
             "M4.5 3.5h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM7.5 7.2a.6.6 0 1 0 .01 0M10.5 7.2h3"),
     ]),
     ("Board", &[
+        section(Page::Switches, "Switches", "Which switches you have mounted. Their magnets turn the signal into millimetres.",
+            "M4 3.5h12v13H4zM7.2 7h5.6v5.6H7.2zM10 8.3v3M8.5 9.8h3M7.5 14.7h5"),
         section(Page::Calibration, "Calibration", "Teaches the keyboard where each of its keys rests and ends.",
             "M10 2.5v3.2M10 14.3v3.2M2.5 10h3.2M14.3 10h3.2M10 5.7a4.3 4.3 0 1 0 0 8.6 4.3 4.3 0 0 0 0-8.6z"),
         section(Page::Test, "Test", "What arrives at the computer, and how well each key measures.",
@@ -326,6 +328,7 @@ fn Shell() -> impl IntoView {
                     Page::Controller => view! { <pages::Controller /> }.into_any(),
                     Page::Indicators => view! { <pages::Indicators /> }.into_any(),
                     Page::Lighting => view! { <pages::Lighting /> }.into_any(),
+                    Page::Switches => view! { <pages::Switches /> }.into_any(),
                     Page::Calibration => view! { <pages::Calibration /> }.into_any(),
                     Page::Test => view! { <pages::Tester /> }.into_any(),
                     Page::Layout => view! { <pages::Layout /> }.into_any(),
